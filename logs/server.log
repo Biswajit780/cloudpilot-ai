@@ -1,0 +1,9 @@
+2026-12-03 08:00:01 INFO Server started successfully
+2026-12-03 08:01:15 INFO Database connected
+2026-12-03 08:02:20 WARNING CPU usage reached 82%
+2026-12-03 08:03:10 ERROR Database connection timeout
+2026-12-03 08:03:15 ERROR Connection pool exhausted
+2026-12-03 08:04:00 WARNING Memory usage reached 88%
+2026-12-03 08:05:00 INFO Monitoring agent running
+2026-12-03 08:06:00 ERROR Application response timeout
+2026-12-03 08:07:00 WARNING Disk usage reached 91%
