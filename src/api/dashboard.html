@@ -296,6 +296,95 @@
         .filter-btn[data-level="DEBUG"].active {
             background: #1e40af;
         }
+        .log-search {
+            display: flex;
+            gap: 10px;
+            margin: 15px 0;
+        }
+
+        .log-search input {
+            flex: 1;
+            padding: 12px;
+            background: #1e293b;
+            color: #f8fafc;
+            border: 1px solid #475569;
+            border-radius: 6px;
+            outline: none;
+        }
+
+        .log-search input:focus {
+            border-color: #38bdf8;
+        }
+
+        .log-search button {
+            padding: 10px 18px;
+            background: #334155;
+            color: white;
+            border: 1px solid #475569;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        .log-search button:hover {
+            background: #475569;
+        }
+        .log-counters {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            margin: 15px 0;
+        }
+
+        .log-counter {
+            background: #1e293b;
+            border: 1px solid #334155;
+            padding: 14px;
+            border-radius: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .log-counter span {
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .log-counter strong {
+            font-size: 22px;
+        }
+
+        .log-counter:nth-child(1) span { color: #f87171; }
+        .log-counter:nth-child(2) span { color: #facc15; }
+        .log-counter:nth-child(3) span { color: #4ade80; }
+        .log-counter:nth-child(4) span { color: #60a5fa; }
+
+        .matching-results {
+            color: #94a3b8;
+            font-size: 13px;
+            margin: 12px 0;
+        }
+
+        @media (max-width: 600px) {
+            .log-counters {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+        .log-chart-card {
+            margin: 20px 0;
+        }
+
+        .chart-subtitle {
+            color: #94a3b8;
+            font-size: 13px;
+            margin-bottom: 15px;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
     </style>
 </head>
 
@@ -386,6 +475,15 @@
 
                 <button onclick="refreshLiveLogs()">Refresh Logs</button>
             </div>
+            <div class="card log-chart-card">
+                <h3>Log Activity — Last 30 Minutes</h3>
+                <p class="chart-subtitle">
+                    Log events grouped by minute
+                </p>
+                <div class="chart-container">
+                    <canvas id="logActivityChart"></canvas>
+                </div>
+            </div>
             <div class="log-filters">
                 <button class="filter-btn active" data-level="ALL"
                     onclick="filterLogs('ALL')">ALL</button>
@@ -401,6 +499,40 @@
 
                 <button class="filter-btn" data-level="DEBUG"
                     onclick="filterLogs('DEBUG')">DEBUG</button>
+            </div>
+            <div class="log-search">
+                <input
+                    type="text"
+                    id="logSearch"
+                    placeholder="Search logs... (e.g. timeout, CPU, connection)"
+                    oninput="displayLogs()"
+                >
+                <button onclick="clearLogSearch()">Clear</button>
+            </div>
+            <div class="log-counters">
+                <div class="log-counter">
+                    <span>ERROR</span>
+                    <strong id="errorLogCount">0</strong>
+                </div>
+
+                <div class="log-counter">
+                    <span>WARNING</span>
+                    <strong id="warningLogCount">0</strong>
+                </div>
+
+                <div class="log-counter">
+                    <span>INFO</span>
+                    <strong id="infoLogCount">0</strong>
+                </div>
+
+                <div class="log-counter">
+                    <span>DEBUG</span>
+                    <strong id="debugLogCount">0</strong>
+                </div>
+            </div>
+
+            <div id="matchingResults" class="matching-results">
+                Showing 0 matching logs
             </div>
             <div id="liveLogs"
                  style="
@@ -440,7 +572,7 @@
             </div>
         </div>
     </main>
-
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script>
         let isRefreshing = false;
 
@@ -454,6 +586,166 @@
             return response.json();
         }
 
+        let logActivityChart = null;
+
+        function updateLogActivityChart() {
+
+            const canvas = document.getElementById("logActivityChart");
+
+            if (!canvas || typeof Chart === "undefined") {
+                console.error("Chart.js or chart canvas not available");
+                return;
+            }
+
+            // Create the last 30 one-minute intervals
+            const now = new Date();
+
+            const currentMinute = new Date(now);
+            currentMinute.setSeconds(0, 0);
+
+            const labels = [];
+            const buckets = {};
+
+            for (let i = 29; i >= 0; i--) {
+
+                const time = new Date(currentMinute);
+                time.setMinutes(time.getMinutes() - i);
+
+                const key = time.getTime();
+
+                labels.push(
+                    time.toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit"
+                    })
+                );
+
+                buckets[key] = {
+                    ERROR: 0,
+                    WARNING: 0,
+                    INFO: 0,
+                    DEBUG: 0
+                };
+            }
+
+            // Process loaded logs
+            allLogs.forEach(log => {
+
+                const match = log.match(
+                    /^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\s+(ERROR|WARNING|INFO|DEBUG)\b/i
+                );
+
+                if (!match) return;
+
+                const timestamp = new Date(
+                    `${match[1]}T${match[2]}`
+                );
+
+                if (isNaN(timestamp.getTime())) return;
+
+                timestamp.setSeconds(0, 0);
+
+                const key = timestamp.getTime();
+
+                if (buckets[key]) {
+                    buckets[key][match[3].toUpperCase()]++;
+                }
+            });
+
+            const levels = ["ERROR", "WARNING", "INFO", "DEBUG"];
+
+            const datasets = [
+                {
+                    label: "ERROR",
+                    data: Object.values(buckets).map(b => b.ERROR),
+                    borderColor: "#ef4444",
+                    backgroundColor: "#ef4444",
+                    tension: 0.3
+                },
+                {
+                    label: "WARNING",
+                    data: Object.values(buckets).map(b => b.WARNING),
+                    borderColor: "#eab308",
+                    backgroundColor: "#eab308",
+                    tension: 0.3
+                },
+                {
+                    label: "INFO",
+                    data: Object.values(buckets).map(b => b.INFO),
+                    borderColor: "#22c55e",
+                    backgroundColor: "#22c55e",
+                    tension: 0.3
+                },
+                {
+                    label: "DEBUG",
+                    data: Object.values(buckets).map(b => b.DEBUG),
+                    borderColor: "#3b82f6",
+                    backgroundColor: "#3b82f6",
+                    tension: 0.3
+                }
+            ];
+
+            if (logActivityChart) {
+
+                logActivityChart.data.labels = labels;
+                logActivityChart.data.datasets = datasets;
+
+                logActivityChart.update("none");
+
+            } else {
+
+                logActivityChart = new Chart(canvas, {
+                    type: "line",
+
+                    data: {
+                        labels: labels,
+                        datasets: datasets
+                    },
+
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+
+                        interaction: {
+                            intersect: false,
+                            mode: "index"
+                        },
+
+                        plugins: {
+                            legend: {
+                                labels: {
+                                    color: "#cbd5e1"
+                                }
+                            }
+                        },
+
+                        scales: {
+                            x: {
+                                ticks: {
+                                    color: "#94a3b8",
+                                    maxTicksLimit: 10
+                                },
+                                grid: {
+                                    color: "#334155"
+                                }
+                            },
+
+                            y: {
+                                beginAtZero: true,
+                                ticks: {
+                                    precision: 0,
+                                    color: "#94a3b8"
+                                },
+                                grid: {
+                                    color: "#334155"
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        
         function updateMetric(id, barId, value) {
             const numericValue = Number(value);
             const safeValue = Math.max(0, Math.min(100, numericValue));
@@ -605,46 +897,78 @@
 
         function displayLogs() {
             const output = document.getElementById("liveLogs");
+            const searchInput = document.getElementById("logSearch");
+            const resultsIndicator = document.getElementById("matchingResults");
+
+            const searchTerm = searchInput.value.trim().toLowerCase();
 
             output.replaceChildren();
 
-            const filteredLogs = allLogs.filter(log => {
-                if (currentLogFilter === "ALL") {
-                    return true;
+            // Count all log levels in the currently loaded logs
+            const counts = {
+                ERROR: 0,
+                WARNING: 0,
+                INFO: 0,
+                DEBUG: 0
+            };
+
+            allLogs.forEach(log => {
+                const match = log.match(/\b(ERROR|WARNING|INFO|DEBUG)\b/i);
+
+                if (match) {
+                    counts[match[1].toUpperCase()]++;
                 }
-
-                const match = log.match(
-                    /\b(ERROR|WARNING|INFO|DEBUG)\b/i
-                );
-
-                return match &&
-                    match[1].toUpperCase() === currentLogFilter;
             });
 
+            // Update counter cards
+            document.getElementById("errorLogCount").textContent = counts.ERROR;
+            document.getElementById("warningLogCount").textContent = counts.WARNING;
+            document.getElementById("infoLogCount").textContent = counts.INFO;
+            document.getElementById("debugLogCount").textContent = counts.DEBUG;
+
+            // Apply level and keyword filters
+            const filteredLogs = allLogs.filter(log => {
+                const match = log.match(/\b(ERROR|WARNING|INFO|DEBUG)\b/i);
+
+                const levelMatches =
+                    currentLogFilter === "ALL" ||
+                    (match && match[1].toUpperCase() === currentLogFilter);
+
+                const searchMatches =
+                    searchTerm === "" ||
+                    log.toLowerCase().includes(searchTerm);
+
+                return levelMatches && searchMatches;
+            });
+
+            // Update matching results
+            resultsIndicator.textContent =
+                `Showing ${filteredLogs.length} of ${allLogs.length} logs`;
+
             if (filteredLogs.length === 0) {
-                output.textContent = "No logs found for this filter.";
+                output.textContent = "No matching logs found.";
                 return;
             }
 
+            // Display matching logs
             filteredLogs.forEach(log => {
                 const entry = document.createElement("div");
 
                 entry.classList.add("log-entry");
 
-                const match = log.match(
-                    /\b(ERROR|WARNING|INFO|DEBUG)\b/i
-                );
-
+                const match = log.match(/\b(ERROR|WARNING|INFO|DEBUG)\b/i);
                 const level = match ? match[1].toUpperCase() : "UNKNOWN";
 
                 entry.classList.add("log-" + level.toLowerCase());
-
                 entry.textContent = log;
 
                 output.appendChild(entry);
             });
         }
-
+        function clearLogSearch() {
+            document.getElementById("logSearch").value = "";
+            displayLogs();
+        }
         function filterLogs(level) {
             currentLogFilter = level;
 
@@ -667,6 +991,7 @@
                 allLogs = data.logs;
 
                 displayLogs();
+                updateLogActivityChart();
 
                 updateTime.textContent =
                     `Showing ${allLogs.length} logs | Filter: ${currentLogFilter} | Updated: ` +
