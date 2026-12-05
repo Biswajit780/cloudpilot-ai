@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CloudPilot AI Dashboard</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+        }
+
+        header {
+            padding: 22px 30px;
+            background: #111c33;
+            border-bottom: 1px solid #334155;
+        }
+
+        header h1 {
+            margin: 0;
+            color: #38bdf8;
+        }
+
+        header p {
+            color: #94a3b8;
+            margin-bottom: 0;
+        }
+
+        main {
+            max-width: 1100px;
+            margin: 30px auto;
+            padding: 0 20px;
+        }
+
+        .topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 22px;
+        }
+
+        button {
+            padding: 11px 17px;
+            border: 0;
+            border-radius: 7px;
+            background: #0284c7;
+            color: white;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        button:hover {
+            background: #0369a1;
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 18px;
+        }
+
+        .card {
+            background: #1e293b;
+            padding: 22px;
+            border: 1px solid #334155;
+            border-radius: 12px;
+        }
+
+        .card h3 {
+            margin-top: 0;
+            color: #94a3b8;
+            font-size: 15px;
+        }
+
+        .value {
+            font-size: 32px;
+            font-weight: bold;
+            margin: 12px 0;
+        }
+
+        .bar {
+            height: 9px;
+            background: #334155;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .fill {
+            height: 100%;
+            width: 0%;
+            background: #38bdf8;
+            transition: width 0.3s;
+        }
+
+        .status {
+            font-size: 22px;
+            font-weight: bold;
+        }
+
+        .section {
+            margin-top: 25px;
+        }
+
+        .analysis {
+            white-space: pre-wrap;
+            line-height: 1.6;
+            color: #cbd5e1;
+            overflow-wrap: anywhere;
+        }
+
+        .muted {
+            color: #94a3b8;
+        }
+
+        #message {
+            margin-top: 15px;
+            color: #fbbf24;
+        }
+
+        @media (max-width: 600px) {
+            header {
+                padding: 18px;
+            }
+
+            main {
+                margin-top: 20px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>☁ CloudPilot AI</h1>
+        <p>Cloud Monitoring and AI Incident Response Dashboard</p>
+    </header>
+
+    <main>
+        <div class="topbar">
+            <div>
+                <h2>System Overview</h2>
+                <span class="muted" id="lastUpdated">Waiting for data...</span>
+            </div>
+
+            <button id="refreshBtn" onclick="refreshDashboard()">
+                Refresh Metrics
+            </button>
+        </div>
+
+        <div class="grid">
+            <div class="card">
+                <h3>CPU Usage</h3>
+                <div class="value" id="cpu">--%</div>
+                <div class="bar">
+                    <div class="fill" id="cpuBar"></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Memory Usage</h3>
+                <div class="value" id="memory">--%</div>
+                <div class="bar">
+                    <div class="fill" id="memoryBar"></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Disk Usage</h3>
+                <div class="value" id="disk">--%</div>
+                <div class="bar">
+                    <div class="fill" id="diskBar"></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>System Status</h3>
+                <div class="status" id="status">Loading...</div>
+                <p class="muted" id="alerts">Checking alerts...</p>
+            </div>
+        </div>
+
+        <div class="section card">
+            <h2>Log Summary</h2>
+            <div class="grid">
+                <div>
+                    <h3>Total Logs</h3>
+                    <div class="value" id="totalLogs">--</div>
+                </div>
+                <div>
+                    <h3>Errors</h3>
+                    <div class="value" id="errors">--</div>
+                </div>
+                <div>
+                    <h3>Warnings</h3>
+                    <div class="value" id="warnings">--</div>
+                </div>
+                <div>
+                    <h3>Info</h3>
+                    <div class="value" id="info">--</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="section card">
+            <h2>AI Incident Analysis</h2>
+            <p class="muted">
+                Analyze server logs and receive AI-generated troubleshooting suggestions.
+            </p>
+
+            <button id="analyzeBtn" onclick="analyzeLogs()">
+                Analyze Logs with AI
+            </button>
+
+            <p id="message"></p>
+            <div class="analysis" id="analysis">
+                No analysis available yet.
+            </div>
+        </div>
+    </main>
+
+    <script>
+        async function getJSON(url) {
+            const response = await fetch(url);
+
+            if (!response.ok) {
+                throw new Error(`Request failed: ${response.status}`);
+            }
+
+            return response.json();
+        }
+
+        function updateMetric(id, barId, value) {
+            const safeValue = Math.max(0, Math.min(100, Number(value) || 0));
+
+            document.getElementById(id).textContent =
+                `${Number(value).toFixed(1)}%`;
+
+            document.getElementById(barId).style.width =
+                `${safeValue}%`;
+        }
+
+        async function refreshDashboard() {
+            const button = document.getElementById("refreshBtn");
+            const message = document.getElementById("message");
+
+            button.disabled = true;
+            message.textContent = "Refreshing dashboard...";
+
+            try {
+                const metricsData = await getJSON("/metrics");
+                const metrics = metricsData.system_metrics;
+
+                updateMetric("cpu", "cpuBar", metrics.cpu_usage);
+                updateMetric("memory", "memoryBar", metrics.memory_usage);
+                updateMetric("disk", "diskBar", metrics.disk_usage);
+
+                document.getElementById("status").textContent =
+                    metricsData.status;
+
+                document.getElementById("alerts").textContent =
+                    metricsData.alerts.length
+                        ? metricsData.alerts.join(" | ")
+                        : "No active alerts";
+
+                const logs = await getJSON("/logs/summary");
+
+                document.getElementById("totalLogs").textContent =
+                    logs.total_logs;
+                document.getElementById("errors").textContent =
+                    logs.errors;
+                document.getElementById("warnings").textContent =
+                    logs.warnings;
+                document.getElementById("info").textContent =
+                    logs.info;
+
+                document.getElementById("lastUpdated").textContent =
+                    "Last updated: " + new Date().toLocaleTimeString();
+
+                message.textContent = "";
+            } catch (error) {
+                message.textContent = "Dashboard error: " + error.message;
+            } finally {
+                button.disabled = false;
+            }
+        }
+
+        async function analyzeLogs() {
+            const button = document.getElementById("analyzeBtn");
+            const message = document.getElementById("message");
+            const output = document.getElementById("analysis");
+
+            button.disabled = true;
+            message.textContent = "AI is analyzing your logs. Please wait...";
+            output.textContent = "";
+
+            try {
+                const response = await fetch("/logs/analyze", {
+                    method: "POST"
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.detail || "AI analysis failed");
+                }
+
+                output.textContent =
+                    typeof data.ai_analysis === "string"
+                        ? data.ai_analysis
+                        : JSON.stringify(data.ai_analysis, null, 2);
+
+                message.textContent = "Analysis completed.";
+            } catch (error) {
+                message.textContent = "Analysis error: " + error.message;
+            } finally {
+                button.disabled = false;
+            }
+        }
+
+        refreshDashboard();
+    </script>
+</body>
+</html>

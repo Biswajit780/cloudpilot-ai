@@ -140,6 +140,162 @@
                 margin-top: 20px;
             }
         }
+        /* Professional monitoring enhancements */
+
+        .card {
+            transition: transform 0.2s, border-color 0.2s;
+        }
+
+        .card:hover {
+            transform: translateY(-3px);
+            border-color: #38bdf8;
+        }
+
+        .fill.good {
+            background: #22c55e;
+        }
+
+        .fill.warning {
+            background: #f59e0b;
+        }
+
+        .fill.critical {
+            background: #ef4444;
+        }
+
+        #statusCard {
+            border-left: 5px solid #22c55e;
+        }
+
+        #statusCard.warning {
+            border-left-color: #f59e0b;
+        }
+
+        #statusCard.critical {
+            border-left-color: #ef4444;
+        }
+
+        #statusCard.healthy {
+            border-left-color: #22c55e;
+        }
+
+        #status {
+            display: inline-block;
+            padding: 8px 14px;
+            border-radius: 7px;
+            background: #14532d;
+            color: #86efac;
+        }
+
+        #status.warning {
+            background: #78350f;
+            color: #fde68a;
+        }
+
+        #status.critical {
+            background: #7f1d1d;
+            color: #fecaca;
+        }
+
+        #message {
+            font-weight: bold;
+        }
+
+        #analysis {
+            margin-top: 18px;
+            padding: 15px;
+            background: #0f172a;
+            border-radius: 8px;
+            border: 1px solid #334155;
+        }
+
+        .live-indicator {
+            color: #4ade80;
+            font-weight: bold;
+        }
+
+        .live-indicator::before {
+            content: "● ";
+        }
+
+        .metric-label {
+            font-size: 12px;
+            color: #94a3b8;
+        }
+        /* Live log styling */
+
+        .log-entry {
+            padding: 7px 10px;
+            margin-bottom: 5px;
+            border-radius: 5px;
+            border-left: 4px solid transparent;
+            background: #172033;
+            overflow-wrap: anywhere;
+        }
+
+        .log-error {
+            color: #f87171;
+            border-left-color: #ef4444;
+        }
+
+        .log-warning {
+            color: #facc15;
+            border-left-color: #eab308;
+        }
+
+        .log-info {
+            color: #4ade80;
+            border-left-color: #22c55e;
+        }
+
+        .log-debug {
+            color: #60a5fa;
+            border-left-color: #3b82f6;
+        }
+
+        .log-unknown {
+            color: #cbd5e1;
+        }
+        .log-filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 18px 0;
+        }
+
+        .filter-btn {
+            background: #334155;
+            color: #cbd5e1;
+            border: 1px solid #475569;
+            padding: 9px 15px;
+            border-radius: 6px;
+        }
+
+        .filter-btn:hover {
+            background: #475569;
+        }
+
+        .filter-btn.active {
+            background: #0284c7;
+            border-color: #38bdf8;
+            color: white;
+        }
+
+        .filter-btn[data-level="ERROR"].active {
+            background: #991b1b;
+        }
+
+        .filter-btn[data-level="WARNING"].active {
+            background: #854d0e;
+        }
+
+        .filter-btn[data-level="INFO"].active {
+            background: #166534;
+        }
+
+        .filter-btn[data-level="DEBUG"].active {
+            background: #1e40af;
+        }
     </style>
 </head>
 
@@ -186,7 +342,7 @@
                 </div>
             </div>
 
-            <div class="card">
+            <div class="card" id="statusCard">
                 <h3>System Status</h3>
                 <div class="status" id="status">Loading...</div>
                 <p class="muted" id="alerts">Checking alerts...</p>
@@ -200,6 +356,8 @@
                     <h3>Total Logs</h3>
                     <div class="value" id="totalLogs">--</div>
                 </div>
+            </div>
+            <div class="grid">
                 <div>
                     <h3>Errors</h3>
                     <div class="value" id="errors">--</div>
@@ -212,7 +370,58 @@
                     <h3>Info</h3>
                     <div class="value" id="info">--</div>
                 </div>
+                <div>
+                    <h3>Debug</h3>
+                    <div class="value" id="debugCount">--</div>
+                </div>
             </div>
+        </div>
+
+        <div class="section card">
+            <div class="topbar">
+                <div>
+                    <h2>Live Server Logs</h2>
+                    <span class="live-indicator">LIVE MONITORING</span>
+                </div>
+
+                <button onclick="refreshLiveLogs()">Refresh Logs</button>
+            </div>
+            <div class="log-filters">
+                <button class="filter-btn active" data-level="ALL"
+                    onclick="filterLogs('ALL')">ALL</button>
+
+                <button class="filter-btn" data-level="ERROR"
+                    onclick="filterLogs('ERROR')">ERROR</button>
+
+                <button class="filter-btn" data-level="WARNING"
+                    onclick="filterLogs('WARNING')">WARNING</button>
+
+                <button class="filter-btn" data-level="INFO"
+                    onclick="filterLogs('INFO')">INFO</button>
+
+                <button class="filter-btn" data-level="DEBUG"
+                    onclick="filterLogs('DEBUG')">DEBUG</button>
+            </div>
+            <div id="liveLogs"
+                 style="
+                    background: #0f172a;
+                    padding: 18px;
+                    border-radius: 8px;
+                    min-height: 150px;
+                    max-height: 400px;
+                    overflow-y: auto;
+                    white-space: pre-wrap;
+                    overflow-wrap: anywhere;
+                    font-family: monospace;
+                    font-size: 13px;
+                    line-height: 1.8;
+                 ">
+                Waiting for logs...
+            </div>
+
+            <p class="muted" id="logUpdateTime">
+                Waiting for log updates...
+            </p>
         </div>
 
         <div class="section card">
@@ -233,6 +442,8 @@
     </main>
 
     <script>
+        let isRefreshing = false;
+
         async function getJSON(url) {
             const response = await fetch(url);
 
@@ -244,57 +455,112 @@
         }
 
         function updateMetric(id, barId, value) {
-            const safeValue = Math.max(0, Math.min(100, Number(value) || 0));
+            const numericValue = Number(value);
+            const safeValue = Math.max(0, Math.min(100, numericValue));
 
             document.getElementById(id).textContent =
-                `${Number(value).toFixed(1)}%`;
+                `${numericValue.toFixed(1)}%`;
 
-            document.getElementById(barId).style.width =
-                `${safeValue}%`;
+            const bar = document.getElementById(barId);
+
+            bar.style.width = `${safeValue}%`;
+
+            bar.className = "fill";
+
+            if (numericValue >= 95) {
+                bar.classList.add("critical");
+            } else if (numericValue >= 80) {
+                bar.classList.add("warning");
+            } else {
+                bar.classList.add("good");
+            }
         }
 
         async function refreshDashboard() {
+            if (isRefreshing) return;
+
+            isRefreshing = true;
+
             const button = document.getElementById("refreshBtn");
             const message = document.getElementById("message");
 
             button.disabled = true;
-            message.textContent = "Refreshing dashboard...";
 
             try {
                 const metricsData = await getJSON("/metrics");
+
+                // Your API returns system_metrics
                 const metrics = metricsData.system_metrics;
 
                 updateMetric("cpu", "cpuBar", metrics.cpu_usage);
                 updateMetric("memory", "memoryBar", metrics.memory_usage);
                 updateMetric("disk", "diskBar", metrics.disk_usage);
 
-                document.getElementById("status").textContent =
-                    metricsData.status;
+                const critical =
+                    metrics.cpu_usage >= 95 ||
+                    metrics.memory_usage >= 95 ||
+                    metrics.disk_usage >= 97;
+
+                const warning =
+                    metrics.cpu_usage > 80 ||
+                    metrics.memory_usage > 85 ||
+                    metrics.disk_usage > 90 ||
+                    metricsData.alerts.length > 0;
+
+                const statusElement = document.getElementById("status");
+                const statusCard = document.getElementById("statusCard");
+
+                statusElement.className = "status";
+                statusCard.className = "card";
+
+                if (critical) {
+                    statusElement.textContent = "CRITICAL";
+                    statusElement.classList.add("critical");
+                    statusCard.classList.add("critical");
+
+                } else if (warning) {
+                    statusElement.textContent = "WARNING";
+                    statusElement.classList.add("warning");
+                    statusCard.classList.add("warning");
+
+                } else {
+                    statusElement.textContent = "HEALTHY";
+                    statusCard.classList.add("healthy");
+                }
+
+                const alerts = metricsData.alerts || [];
 
                 document.getElementById("alerts").textContent =
-                    metricsData.alerts.length
-                        ? metricsData.alerts.join(" | ")
-                        : "No active alerts";
+                    critical
+                        ? "Critical resource utilization detected!"
+                        : alerts.length
+                            ? alerts.join(" | ")
+                            : "No active alerts";
 
                 const logs = await getJSON("/logs/summary");
 
-                document.getElementById("totalLogs").textContent =
-                    logs.total_logs;
-                document.getElementById("errors").textContent =
-                    logs.errors;
-                document.getElementById("warnings").textContent =
-                    logs.warnings;
-                document.getElementById("info").textContent =
-                    logs.info;
+                document.getElementById("totalLogs").textContent = logs.total_logs;
 
-                document.getElementById("lastUpdated").textContent =
-                    "Last updated: " + new Date().toLocaleTimeString();
+                document.getElementById("errors").textContent = logs.errors;
+
+                document.getElementById("warnings").textContent = logs.warnings;
+
+                document.getElementById("info").textContent = logs.info;
+
+                document.getElementById("debugCount").textContent = logs.debug;
+
+                document.getElementById("lastUpdated").innerHTML =
+                    '<span class="live-indicator">LIVE</span> Last updated: ' +
+                    new Date().toLocaleTimeString();
 
                 message.textContent = "";
+
             } catch (error) {
                 message.textContent = "Dashboard error: " + error.message;
+
             } finally {
                 button.disabled = false;
+                isRefreshing = false;
             }
         }
 
@@ -304,6 +570,7 @@
             const output = document.getElementById("analysis");
 
             button.disabled = true;
+
             message.textContent = "AI is analyzing your logs. Please wait...";
             output.textContent = "";
 
@@ -323,15 +590,99 @@
                         ? data.ai_analysis
                         : JSON.stringify(data.ai_analysis, null, 2);
 
-                message.textContent = "Analysis completed.";
+                message.textContent = "Analysis completed successfully.";
+
             } catch (error) {
                 message.textContent = "Analysis error: " + error.message;
+
             } finally {
                 button.disabled = false;
             }
         }
 
+        let allLogs = [];
+        let currentLogFilter = "ALL";
+
+        function displayLogs() {
+            const output = document.getElementById("liveLogs");
+
+            output.replaceChildren();
+
+            const filteredLogs = allLogs.filter(log => {
+                if (currentLogFilter === "ALL") {
+                    return true;
+                }
+
+                const match = log.match(
+                    /\b(ERROR|WARNING|INFO|DEBUG)\b/i
+                );
+
+                return match &&
+                    match[1].toUpperCase() === currentLogFilter;
+            });
+
+            if (filteredLogs.length === 0) {
+                output.textContent = "No logs found for this filter.";
+                return;
+            }
+
+            filteredLogs.forEach(log => {
+                const entry = document.createElement("div");
+
+                entry.classList.add("log-entry");
+
+                const match = log.match(
+                    /\b(ERROR|WARNING|INFO|DEBUG)\b/i
+                );
+
+                const level = match ? match[1].toUpperCase() : "UNKNOWN";
+
+                entry.classList.add("log-" + level.toLowerCase());
+
+                entry.textContent = log;
+
+                output.appendChild(entry);
+            });
+        }
+
+        function filterLogs(level) {
+            currentLogFilter = level;
+
+            document.querySelectorAll(".filter-btn").forEach(button => {
+                button.classList.toggle(
+                    "active",
+                    button.dataset.level === level
+                );
+            });
+
+            displayLogs();
+        }
+
+        async function refreshLiveLogs() {
+            const updateTime = document.getElementById("logUpdateTime");
+
+            try {
+                const data = await getJSON("/logs/recent?limit=50");
+
+                allLogs = data.logs;
+
+                displayLogs();
+
+                updateTime.textContent =
+                    `Showing ${allLogs.length} logs | Filter: ${currentLogFilter} | Updated: ` +
+                    new Date().toLocaleTimeString();
+
+            } catch (error) {
+                document.getElementById("liveLogs").textContent =
+                    "Unable to load logs: " + error.message;
+            }
+        }
+
         refreshDashboard();
+        refreshLiveLogs();
+
+        setInterval(refreshDashboard, 5000);
+        setInterval(refreshLiveLogs, 5000);
     </script>
 </body>
 </html>

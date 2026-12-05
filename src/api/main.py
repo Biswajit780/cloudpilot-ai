@@ -72,24 +72,35 @@ def system_metrics():
 
 # Log summary endpoint
 @app.get("/logs/summary")
-def log_summary():
-
+def logs_summary():
     if not LOG_FILE.exists():
-        raise HTTPException(
-            status_code=404,
-            detail="Log file not found"
-        )
+        raise HTTPException(status_code=404, detail="Log file not found")
 
-    with open(LOG_FILE, "r", encoding="utf-8") as file:
-        logs = file.readlines()
-
-    statistics = analyze_log_entries(logs)
+    logs = LOG_FILE.read_text(encoding="utf-8").splitlines()
+    counts = analyze_log_entries(logs)
 
     return {
         "total_logs": len(logs),
-        "errors": statistics["ERROR"],
-        "warnings": statistics["WARNING"],
-        "info": statistics["INFO"]
+        "errors": counts["ERROR"],
+        "warnings": counts["WARNING"],
+        "info": counts["INFO"],
+        "debug": counts["DEBUG"]
+    }
+
+@app.get("/logs/recent")
+def recent_logs(limit: int = 50):
+    if not LOG_FILE.exists():
+        raise HTTPException(status_code=404, detail="Log file not found")
+
+    limit = max(1, min(limit, 200))
+
+    logs = LOG_FILE.read_text(encoding="utf-8").splitlines()
+
+    latest_logs = logs[-limit:][::-1]
+
+    return {
+        "count": len(latest_logs),
+        "logs": latest_logs
     }
 
 

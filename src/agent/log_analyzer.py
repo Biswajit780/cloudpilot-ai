@@ -24,21 +24,19 @@ def read_logs():
 
 
 def analyze_log_entries(logs):
+    counts = Counter()
 
-    severity = []
+    for log in logs:
+        if "ERROR" in log.upper():
+            counts["ERROR"] += 1
+        elif "WARNING" in log.upper():
+            counts["WARNING"] += 1
+        elif "INFO" in log.upper():
+            counts["INFO"] += 1
+        elif "DEBUG" in log.upper():
+            counts["DEBUG"] += 1
 
-    for line in logs:
-
-        if "ERROR" in line.upper():
-            severity.append("ERROR")
-
-        elif "WARNING" in line.upper():
-            severity.append("WARNING")
-
-        elif "INFO" in line.upper():
-            severity.append("INFO")
-
-    return Counter(severity)
+    return counts
 
 
 def generate_ai_analysis(logs):
