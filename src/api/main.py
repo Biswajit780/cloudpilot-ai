@@ -2,6 +2,8 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 
+from fastapi.responses import FileResponse
+
 from src.agent.collector import (
     collect_metrics,
     check_alerts
@@ -26,6 +28,10 @@ app = FastAPI(
     version="1.0.0"
 )
 
+@app.get("/dashboard", include_in_schema=False)
+def dashboard():
+    dashboard_file = Path(__file__).with_name("dashboard.html")
+    return FileResponse(dashboard_file)
 
 # Home endpoint
 @app.get("/")

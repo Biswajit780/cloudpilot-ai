@@ -10,7 +10,7 @@ LOG_FILE = Path("logs/server.log")
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 
-MODEL = "llama3.2:3b"
+MODEL = "llama3.2:1b"
 
 
 def read_logs():
@@ -78,10 +78,12 @@ Generate a professional technical incident report.
         "model": MODEL,
         "prompt": prompt,
         "stream": False,
+        "keep_alive": 0,
         "options": {
             "temperature": 0.2,
-            "num_ctx": 2048,
-            "num_predict": 500
+            "num_ctx": 1024,
+            "num_predict": 200,
+            "num_thread": 2
         }
     }
 
