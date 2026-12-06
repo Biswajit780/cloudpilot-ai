@@ -18,6 +18,8 @@ def get_connection():
 
 def initialize_database():
     with get_connection() as connection:
+
+        # Existing incident acknowledgment table
         connection.execute("""
             CREATE TABLE IF NOT EXISTS incident_acknowledgments (
                 incident_id TEXT PRIMARY KEY,
@@ -27,8 +29,45 @@ def initialize_database():
             )
         """)
 
-        connection.commit()
+        # Registered monitoring servers
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS servers (
+                server_id TEXT PRIMARY KEY,
+                hostname TEXT NOT NULL,
+                ip_address TEXT,
+                platform TEXT,
+                agent_version TEXT,
+                registered_at TEXT NOT NULL,
+                last_seen TEXT,
+                status TEXT NOT NULL DEFAULT 'OFFLINE'
+            )
+        """)
 
+        # Historical metrics collected from servers
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS server_metrics (
+                metric_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                server_id TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                cpu_usage REAL,
+                memory_usage REAL,
+                available_memory_mb REAL,
+                disk_usage REAL,
+                network_sent_bytes INTEGER,
+                network_recv_bytes INTEGER,
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        # Improve metric history lookup performance
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_server_metrics_server_time
+            ON server_metrics(server_id, timestamp)
+        """)
+
+        connection.commit()
 
 def get_all_acknowledgments():
     with get_connection() as connection:

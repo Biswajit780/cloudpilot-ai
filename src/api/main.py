@@ -1,3 +1,13 @@
+import os
+import secrets
+
+from fastapi import Header
+from src.api.server_manager import (
+    receive_heartbeat,
+    get_servers,
+    get_server_metrics
+)
+
 from pydantic import BaseModel, Field
 
 from src.api.database import (
@@ -27,6 +37,22 @@ from src.agent.incident_detector import generate_incidents
 
 class AcknowledgmentRequest(BaseModel):
     acknowledged_by: str = Field(min_length=1, max_length=100)
+
+class ServerHeartbeat(BaseModel):
+    server_id: str
+    hostname: str
+    ip_address: str
+    platform: str
+    agent_version: str
+    timestamp: str
+
+    cpu_usage: float = Field(ge=0, le=100)
+    memory_usage: float = Field(ge=0, le=100)
+    available_memory_mb: float = Field(ge=0)
+    disk_usage: float = Field(ge=0, le=100)
+
+    network_sent_bytes: int = Field(ge=0)
+    network_recv_bytes: int = Field(ge=0)
 
 # Project configuration
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -284,3 +310,48 @@ def reopen_incident(incident_id: str):
         "incident_id": incident_id,
         "acknowledged": False
     }
+
+def verify_agent_token(token):
+    expected_token = os.getenv("CP_AGENT_TOKEN")
+
+    if not expected_token:
+        raise HTTPException(
+            status_code=503,
+            detail="Agent authentication is not configured"
+        )
+
+    if not token or not secrets.compare_digest(token, expected_token):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid agent token"
+        )
+
+
+@app.post("/servers/heartbeat")
+def server_heartbeat(
+    data: ServerHeartbeat,
+    x_agent_token: str | None = Header(default=None, alias="X-Agent-Token")
+):
+    verify_agent_token(x_agent_token)
+    return receive_heartbeat(data.model_dump())
+
+
+@app.get("/servers")
+def list_servers():
+    return {
+        "count": len(get_servers()),
+        "servers": get_servers()
+    }
+
+
+@app.get("/servers/{server_id}/metrics")
+def server_metrics(server_id: str, limit: int = 50):
+    result = get_server_metrics(server_id, limit)
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Server not found"
+        )
+
+    return result

@@ -63,3 +63,13 @@ export function reopenIncident(incidentId) {
     },
   )
 }
+
+export function getServers() {
+  return requestJSON('/servers')
+}
+
+export function getServerMetrics(serverId, limit = 50) {
+  return requestJSON(
+    `/servers/${encodeURIComponent(serverId)}/metrics?limit=${limit}`,
+  )
+}

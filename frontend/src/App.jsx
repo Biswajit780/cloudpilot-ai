@@ -5,6 +5,7 @@ import Header from './components/Header'
 import Dashboard from './pages/Dashboard'
 import Incidents from './pages/Incidents'
 import LiveLogs from './components/logs/LiveLogs'
+import Servers from './pages/Servers'
 
 function ComingSoon({ title }) {
   return (
@@ -38,6 +39,7 @@ function App() {
   }
 
   function renderPage() {
+    if (activePage === 'Servers') return <Servers />
     if (activePage === 'Dashboard') return <Dashboard />
     if (activePage === 'Incidents') return <Incidents />
     if (activePage === 'Logs') return <LiveLogs />
