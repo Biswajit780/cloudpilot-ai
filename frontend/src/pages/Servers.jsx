@@ -37,7 +37,12 @@ function formatLastSeen(timestamp) {
 }
 
 function MetricBar({ label, value, icon: Icon }) {
-  const safeValue = Number(value) || 0
+  const hasValue =
+    value !== null &&
+    value !== undefined &&
+    Number.isFinite(Number(value))
+
+  const safeValue = hasValue ? Number(value) : 0
 
   return (
     <div>
@@ -48,15 +53,17 @@ function MetricBar({ label, value, icon: Icon }) {
         </span>
 
         <span className="font-semibold text-white">
-          {safeValue.toFixed(1)}%
+          {hasValue ? `${safeValue.toFixed(1)}%` : '—'}
         </span>
       </div>
 
       <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-        <div
-          className="h-full rounded-full bg-cyan-500 transition-all"
-          style={{ width: `${Math.min(100, safeValue)}%` }}
-        />
+        {hasValue && (
+          <div
+            className="h-full rounded-full bg-cyan-500 transition-all"
+            style={{ width: `${Math.min(100, safeValue)}%` }}
+          />
+        )}
       </div>
     </div>
   )
@@ -99,22 +106,28 @@ function ServerCard({ server }) {
         {server.platform}
       </p>
 
+      {!online && (
+        <div className="mb-5 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+          Server is offline. Last known metrics are hidden to avoid showing stale data.
+        </div>
+      )}
+
       <div className="space-y-5">
         <MetricBar
           label="CPU Usage"
-          value={server.latest_metrics?.cpu_usage}
+          value={online ? server.latest_metrics?.cpu_usage : null}
           icon={Cpu}
         />
 
         <MetricBar
           label="Memory Usage"
-          value={server.latest_metrics?.memory_usage}
+          value={online ? server.latest_metrics?.memory_usage : null}
           icon={MemoryStick}
         />
 
         <MetricBar
           label="Disk Usage"
-          value={server.latest_metrics?.disk_usage}
+          value={online ? server.latest_metrics?.disk_usage : null}
           icon={HardDrive}
         />
       </div>
@@ -123,14 +136,18 @@ function ServerCard({ server }) {
         <div>
           <p className="text-xs text-slate-500">Network Sent</p>
           <p className="mt-1 text-sm font-semibold text-white">
-            {formatBytes(server.latest_metrics?.network_sent_bytes)}
+            {online
+              ? formatBytes(server.latest_metrics?.network_sent_bytes)
+              : '—'}
           </p>
         </div>
 
         <div>
           <p className="text-xs text-slate-500">Network Received</p>
           <p className="mt-1 text-sm font-semibold text-white">
-            {formatBytes(server.latest_metrics?.network_recv_bytes)}
+            {online
+              ? formatBytes(server.latest_metrics?.network_recv_bytes)
+              : '—'}
           </p>
         </div>
       </div>

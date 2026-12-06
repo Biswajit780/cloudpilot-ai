@@ -19,6 +19,8 @@ import {
   reopenIncident,
 } from '../services/api'
 
+import ServerIncidents from '../components/ServerIncidents'
+
 const severityStyles = {
   CRITICAL: 'border-red-500/30 bg-red-500/10 text-red-400',
   HIGH: 'border-orange-500/30 bg-orange-500/10 text-orange-400',
@@ -282,7 +284,7 @@ function Incidents() {
       setActionLoadingId(null)
     }
   }
-  
+
   useEffect(() => {
     const initialTimeout = setTimeout(() => {
       loadIncidents()
@@ -504,6 +506,8 @@ function Incidents() {
           </div>
         )}
       </section>
+
+      <ServerIncidents />
     </div>
   )
 }

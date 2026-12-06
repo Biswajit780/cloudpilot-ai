@@ -67,6 +67,64 @@ def initialize_database():
             ON server_metrics(server_id, timestamp)
         """)
 
+                # Server-specific incident history and acknowledgment
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS server_incidents (
+                incident_id TEXT PRIMARY KEY,
+                server_id TEXT NOT NULL,
+                component TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                message TEXT NOT NULL,
+                current_value REAL,
+                threshold_value REAL,
+                first_observed TEXT NOT NULL,
+                last_observed TEXT NOT NULL,
+                event_count INTEGER NOT NULL DEFAULT 1,
+                acknowledged INTEGER NOT NULL DEFAULT 0,
+                acknowledged_by TEXT,
+                acknowledged_at TEXT,
+                resolved_at TEXT,
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        # Speed up server incident history queries
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_server_incidents_server_time
+            ON server_incidents(server_id, first_observed)
+        """)
+
+        # Prevent duplicate active incidents for the same component
+        connection.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_active_server_incident
+            ON server_incidents(server_id, component)
+            WHERE status = 'ACTIVE'
+        """)
+
+        # Chronological event history for server incidents
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS server_incident_events (
+                event_id TEXT PRIMARY KEY,
+                incident_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                message TEXT NOT NULL,
+                actor TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (incident_id)
+                    REFERENCES server_incidents(incident_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        # Speed up incident timeline queries
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_server_incident_events_timeline
+            ON server_incident_events(incident_id, created_at)
+        """)
+
         connection.commit()
 
 def get_all_acknowledgments():

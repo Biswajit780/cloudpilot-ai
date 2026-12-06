@@ -79,7 +79,7 @@ def receive_heartbeat(data):
 
 
 def get_servers():
-    """Return all registered servers."""
+    """Return all registered servers with their latest metrics."""
 
     offline_before = (
         datetime.now(timezone.utc)
@@ -88,12 +88,14 @@ def get_servers():
 
     with get_connection() as connection:
 
+        # Update server status based on the latest heartbeat
         connection.execute("""
             UPDATE servers
             SET status = 'OFFLINE'
             WHERE last_seen < ?
         """, (offline_before,))
 
+        # Retrieve registered servers and metric counts
         rows = connection.execute("""
             SELECT
                 s.*,
@@ -106,7 +108,38 @@ def get_servers():
             ORDER BY s.hostname
         """).fetchall()
 
-    return [dict(row) for row in rows]
+        # Retrieve the latest metric record for every server
+        latest_rows = connection.execute("""
+            SELECT m.*
+            FROM server_metrics m
+            INNER JOIN (
+                SELECT
+                    server_id,
+                    MAX(metric_id) AS latest_metric_id
+                FROM server_metrics
+                GROUP BY server_id
+            ) latest
+            ON m.metric_id = latest.latest_metric_id
+        """).fetchall()
+
+    # Map latest metrics to their corresponding servers
+    latest_metrics = {
+        row["server_id"]: dict(row)
+        for row in latest_rows
+    }
+
+    servers = []
+
+    for row in rows:
+        server = dict(row)
+
+        server["latest_metrics"] = latest_metrics.get(
+            server["server_id"]
+        )
+
+        servers.append(server)
+
+    return servers
 
 
 def get_server_metrics(server_id, limit=50):
@@ -138,3 +171,28 @@ def get_server_metrics(server_id, limit=50):
         "count": len(rows),
         "metrics": [dict(row) for row in rows]
     }
+
+def refresh_server_statuses():
+    """Update server availability using the last heartbeat timestamp."""
+
+    offline_before = (
+        datetime.now(timezone.utc)
+        - timedelta(seconds=OFFLINE_THRESHOLD_SECONDS)
+    ).isoformat()
+
+    with get_connection() as connection:
+        connection.execute("""
+            UPDATE servers
+            SET status = 'OFFLINE'
+            WHERE last_seen < ?
+              AND status != 'OFFLINE'
+        """, (offline_before,))
+
+        rows = connection.execute("""
+            SELECT server_id, hostname, last_seen, status
+            FROM servers
+        """).fetchall()
+
+        connection.commit()
+
+    return [dict(row) for row in rows]

@@ -35,6 +35,14 @@ from src.agent.log_analyzer import (
 
 from src.agent.incident_detector import generate_incidents
 
+from src.api.server_incident_manager import (
+    evaluate_metric_incidents,
+    get_server_incidents,
+    acknowledge_server_incident,
+    reopen_server_incident,
+    sync_server_availability_incidents,
+)
+
 class AcknowledgmentRequest(BaseModel):
     acknowledged_by: str = Field(min_length=1, max_length=100)
 
@@ -333,16 +341,26 @@ def server_heartbeat(
     x_agent_token: str | None = Header(default=None, alias="X-Agent-Token")
 ):
     verify_agent_token(x_agent_token)
-    return receive_heartbeat(data.model_dump())
 
+    heartbeat_data = data.model_dump()
+
+    heartbeat_result = receive_heartbeat(heartbeat_data)
+
+    detected_incidents = evaluate_metric_incidents(heartbeat_data)
+
+    return {
+        **heartbeat_result,
+        "detected_incidents": detected_incidents
+    }
 
 @app.get("/servers")
 def list_servers():
-    return {
-        "count": len(get_servers()),
-        "servers": get_servers()
-    }
+    servers = get_servers()
 
+    return {
+        "count": len(servers),
+        "servers": servers
+    }
 
 @app.get("/servers/{server_id}/metrics")
 def server_metrics(server_id: str, limit: int = 50):
@@ -355,3 +373,45 @@ def server_metrics(server_id: str, limit: int = 50):
         )
 
     return result
+
+# Retrieve server-specific incidents
+@app.get("/server-incidents")
+def list_server_incidents():
+    sync_server_availability_incidents()
+    return get_server_incidents()
+
+
+# Acknowledge a server incident
+@app.put("/server-incidents/{incident_id}/acknowledge")
+def acknowledge_server_incident_route(
+    incident_id: str,
+    data: AcknowledgmentRequest
+):
+    result = acknowledge_server_incident(
+        incident_id,
+        data.acknowledged_by
+    )
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Server incident not found"
+        )
+
+    return result
+
+
+# Reopen a server incident
+@app.delete("/server-incidents/{incident_id}/acknowledgment")
+def reopen_server_incident_route(incident_id: str):
+    if not reopen_server_incident(incident_id):
+        raise HTTPException(
+            status_code=404,
+            detail="Server incident not found"
+        )
+
+    return {
+        "message": "Server incident acknowledgment removed",
+        "incident_id": incident_id,
+        "acknowledged": False
+    }

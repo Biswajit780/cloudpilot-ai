@@ -73,3 +73,28 @@ export function getServerMetrics(serverId, limit = 50) {
     `/servers/${encodeURIComponent(serverId)}/metrics?limit=${limit}`,
   )
 }
+
+export function getServerIncidents() {
+  return requestJSON('/server-incidents')
+}
+
+export function acknowledgeServerIncident(incidentId, acknowledgedBy) {
+  return requestJSON(
+    `/server-incidents/${encodeURIComponent(incidentId)}/acknowledge`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        acknowledged_by: acknowledgedBy,
+      }),
+    },
+  )
+}
+
+export function reopenServerIncident(incidentId) {
+  return requestJSON(
+    `/server-incidents/${encodeURIComponent(incidentId)}/acknowledgment`,
+    {
+      method: 'DELETE',
+    },
+  )
+}
