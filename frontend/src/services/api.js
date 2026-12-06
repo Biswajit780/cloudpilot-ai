@@ -42,3 +42,24 @@ export function analyzeLogs() {
 export function getIncidents() {
   return requestJSON('/incidents')
 }
+
+export function acknowledgeIncident(incidentId, acknowledgedBy) {
+  return requestJSON(
+    `/incidents/${encodeURIComponent(incidentId)}/acknowledge`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        acknowledged_by: acknowledgedBy,
+      }),
+    },
+  )
+}
+
+export function reopenIncident(incidentId) {
+  return requestJSON(
+    `/incidents/${encodeURIComponent(incidentId)}/acknowledgment`,
+    {
+      method: 'DELETE',
+    },
+  )
+}

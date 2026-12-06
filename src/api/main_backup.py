@@ -1,0 +1,191 @@
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+
+from fastapi.responses import FileResponse
+
+from src.agent.collector import (
+    collect_metrics,
+    check_alerts
+)
+
+from src.agent.log_analyzer import (
+    analyze_log_entries,
+    generate_ai_analysis
+)
+
+from src.agent.incident_detector import generate_incidents
+
+# Project configuration
+BASE_DIR = Path(__file__).resolve().parents[2]
+
+LOG_FILE = BASE_DIR / "logs" / "server.log"
+
+
+# Initialize FastAPI
+app = FastAPI(
+    title="CloudPilot AI",
+    description="AI-powered Cloud Monitoring and Incident Response Assistant",
+    version="1.0.0"
+)
+
+@app.get("/dashboard", include_in_schema=False)
+def dashboard():
+    dashboard_file = Path(__file__).with_name("dashboard.html")
+    return FileResponse(dashboard_file)
+
+# Home endpoint
+@app.get("/")
+def home():
+
+    return {
+        "application": "CloudPilot AI",
+        "version": "1.0.0",
+        "status": "running",
+        "message": "Welcome to CloudPilot AI Backend"
+    }
+
+
+# Health check endpoint
+@app.get("/health")
+def health_check():
+
+    return {
+        "status": "healthy",
+        "service": "CloudPilot AI API"
+    }
+
+
+# System monitoring endpoint
+@app.get("/metrics")
+def system_metrics():
+
+    metrics = collect_metrics()
+
+    alerts = check_alerts(metrics)
+
+    return {
+        "system_metrics": metrics,
+        "alerts": alerts,
+        "status": "WARNING" if alerts else "HEALTHY"
+    }
+
+
+# Log summary endpoint
+@app.get("/logs/summary")
+def logs_summary():
+    if not LOG_FILE.exists():
+        raise HTTPException(status_code=404, detail="Log file not found")
+
+    logs = LOG_FILE.read_text(encoding="utf-8").splitlines()
+    counts = analyze_log_entries(logs)
+
+    return {
+        "total_logs": len(logs),
+        "errors": counts["ERROR"],
+        "warnings": counts["WARNING"],
+        "info": counts["INFO"],
+        "debug": counts["DEBUG"]
+    }
+
+@app.get("/logs/recent")
+def recent_logs(limit: int = 50):
+    if not LOG_FILE.exists():
+        raise HTTPException(status_code=404, detail="Log file not found")
+
+    limit = max(1, min(limit, 200))
+
+    logs = LOG_FILE.read_text(encoding="utf-8").splitlines()
+
+    latest_logs = logs[-limit:][::-1]
+
+    return {
+        "count": len(latest_logs),
+        "logs": latest_logs
+    }
+
+
+# AI log analysis endpoint
+@app.post("/logs/analyze")
+def ai_log_analysis():
+
+    if not LOG_FILE.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Log file not found"
+        )
+
+    with open(LOG_FILE, "r", encoding="utf-8") as file:
+        logs = file.readlines()
+
+    if not logs:
+        raise HTTPException(
+            status_code=400,
+            detail="Log file is empty"
+        )
+
+    statistics = analyze_log_entries(logs)
+
+    analysis = generate_ai_analysis(logs)
+
+    if analysis.startswith("Ollama connection error"):
+        raise HTTPException(
+            status_code=503,
+            detail=analysis
+        )
+
+    return {
+        "application": "CloudPilot AI",
+        "ai_model": "llama3.2:1b",
+        "log_statistics": {
+            "total_logs": len(logs),
+            "errors": statistics["ERROR"],
+            "warnings": statistics["WARNING"],
+            "info": statistics["INFO"]
+        },
+        "ai_analysis": analysis
+    }
+# Incident detection endpoint
+@app.get("/incidents")
+def get_incidents():
+
+    if not LOG_FILE.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Log file not found"
+        )
+
+    logs = LOG_FILE.read_text(encoding="utf-8").splitlines()
+
+    incidents = generate_incidents(logs)
+
+    severity_summary = {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 0,
+        "LOW": 0,
+        "INFORMATIONAL": 0
+    }
+
+    status_summary = {
+        "INVESTIGATION REQUIRED": 0,
+        "RECOVERY OBSERVED": 0
+    }
+
+    for incident in incidents:
+        severity = incident["severity"]
+        status = incident["status"]
+
+        if severity in severity_summary:
+            severity_summary[severity] += 1
+
+        if status in status_summary:
+            status_summary[status] += 1
+
+    return {
+        "application": "CloudPilot AI",
+        "total_incidents": len(incidents),
+        "severity_summary": severity_summary,
+        "status_summary": status_summary,
+        "incidents": incidents
+    }

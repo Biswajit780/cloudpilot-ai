@@ -1,3 +1,12 @@
+from pydantic import BaseModel, Field
+
+from src.api.database import (
+    initialize_database,
+    get_all_acknowledgments,
+    save_acknowledgment,
+    remove_acknowledgment
+)
+
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -16,6 +25,9 @@ from src.agent.log_analyzer import (
 
 from src.agent.incident_detector import generate_incidents
 
+class AcknowledgmentRequest(BaseModel):
+    acknowledged_by: str = Field(min_length=1, max_length=100)
+
 # Project configuration
 BASE_DIR = Path(__file__).resolve().parents[2]
 
@@ -28,6 +40,8 @@ app = FastAPI(
     description="AI-powered Cloud Monitoring and Incident Response Assistant",
     version="1.0.0"
 )
+
+initialize_database()
 
 @app.get("/dashboard", include_in_schema=False)
 def dashboard():
@@ -159,6 +173,28 @@ def get_incidents():
 
     incidents = generate_incidents(logs)
 
+    acknowledgments = get_all_acknowledgments()
+
+    for incident in incidents:
+        acknowledgment = acknowledgments.get(
+            incident["incident_id"]
+        )
+
+        incident["acknowledged"] = (
+            acknowledgment["acknowledged"]
+            if acknowledgment else False
+        )
+
+        incident["acknowledged_by"] = (
+            acknowledgment["acknowledged_by"]
+            if acknowledgment else None
+        )
+
+        incident["acknowledged_at"] = (
+            acknowledgment["acknowledged_at"]
+            if acknowledgment else None
+        )
+
     severity_summary = {
         "CRITICAL": 0,
         "HIGH": 0,
@@ -188,4 +224,63 @@ def get_incidents():
         "severity_summary": severity_summary,
         "status_summary": status_summary,
         "incidents": incidents
+    }
+
+# Acknowledge an incident
+@app.put("/incidents/{incident_id}/acknowledge")
+def acknowledge_incident(
+    incident_id: str,
+    request: AcknowledgmentRequest
+):
+    if not LOG_FILE.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Log file not found"
+        )
+
+    logs = LOG_FILE.read_text(
+        encoding="utf-8"
+    ).splitlines()
+
+    incidents = generate_incidents(logs)
+
+    valid_ids = {
+        incident["incident_id"]
+        for incident in incidents
+    }
+
+    if incident_id not in valid_ids:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found"
+        )
+
+    acknowledged_by = request.acknowledged_by.strip()
+
+    if not acknowledged_by:
+        raise HTTPException(
+            status_code=422,
+            detail="Engineer name cannot be empty"
+        )
+
+    return save_acknowledgment(
+        incident_id,
+        acknowledged_by
+    )
+
+
+# Remove incident acknowledgment
+@app.delete("/incidents/{incident_id}/acknowledgment")
+def reopen_incident(incident_id: str):
+
+    if not remove_acknowledgment(incident_id):
+        raise HTTPException(
+            status_code=404,
+            detail="Acknowledgment not found"
+        )
+
+    return {
+        "message": "Incident acknowledgment removed",
+        "incident_id": incident_id,
+        "acknowledged": False
     }
