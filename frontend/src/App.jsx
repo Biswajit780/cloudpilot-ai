@@ -1,0 +1,92 @@
+import { useState } from 'react'
+import { Construction } from 'lucide-react'
+import Sidebar from './components/Sidebar'
+import Header from './components/Header'
+import Dashboard from './pages/Dashboard'
+import Incidents from './pages/Incidents'
+import LiveLogs from './components/logs/LiveLogs'
+
+function ComingSoon({ title }) {
+  return (
+    <section className="cp-card flex min-h-80 flex-col items-center justify-center text-center">
+      <div className="mb-5 rounded-xl bg-blue-500/10 p-4 text-blue-400">
+        <Construction size={32} />
+      </div>
+
+      <h2 className="text-xl font-bold text-white">{title}</h2>
+
+      <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-400">
+        This module is part of the CloudPilot AI roadmap. We will implement
+        it step by step and connect it to real infrastructure.
+      </p>
+
+      <span className="mt-5 rounded-full border border-cyan-500/20 bg-cyan-500/10 px-4 py-2 text-xs font-semibold text-cyan-400">
+        UNDER DEVELOPMENT
+      </span>
+    </section>
+  )
+}
+
+function App() {
+  const [activePage, setActivePage] = useState('Dashboard')
+  const [collapsed, setCollapsed] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+
+  function navigateTo(page) {
+    setActivePage(page)
+    setMobileMenuOpen(false)
+  }
+
+  function renderPage() {
+    if (activePage === 'Dashboard') return <Dashboard />
+    if (activePage === 'Incidents') return <Incidents />
+    if (activePage === 'Logs') return <LiveLogs />
+
+    return <ComingSoon title={activePage} />
+  }
+
+  return (
+    <div className="flex min-h-screen bg-[#080f1d]">
+      <div className="hidden shrink-0 lg:block">
+        <Sidebar
+          activePage={activePage}
+          onNavigate={navigateTo}
+          collapsed={collapsed}
+          onToggle={() => setCollapsed((current) => !current)}
+        />
+      </div>
+
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button
+            className="absolute inset-0 bg-black/70"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Close navigation"
+          />
+
+          <div className="relative z-10 h-full w-72">
+            <Sidebar
+              activePage={activePage}
+              onNavigate={navigateTo}
+              collapsed={false}
+              onToggle={() => setMobileMenuOpen(false)}
+            />
+          </div>
+        </div>
+      )}
+
+      <main className="min-w-0 flex-1">
+        <Header
+          title={activePage}
+          onMobileMenu={() => setMobileMenuOpen(true)}
+        />
+
+        <div className="mx-auto max-w-[1600px] p-5 md:p-8">
+          {renderPage()}
+        </div>
+      </main>
+    </div>
+  )
+}
+
+export default App

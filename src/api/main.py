@@ -14,6 +14,7 @@ from src.agent.log_analyzer import (
     generate_ai_analysis
 )
 
+from src.agent.incident_detector import generate_incidents
 
 # Project configuration
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -143,4 +144,48 @@ def ai_log_analysis():
             "info": statistics["INFO"]
         },
         "ai_analysis": analysis
+    }
+# Incident detection endpoint
+@app.get("/incidents")
+def get_incidents():
+
+    if not LOG_FILE.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Log file not found"
+        )
+
+    logs = LOG_FILE.read_text(encoding="utf-8").splitlines()
+
+    incidents = generate_incidents(logs)
+
+    severity_summary = {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 0,
+        "LOW": 0,
+        "INFORMATIONAL": 0
+    }
+
+    status_summary = {
+        "INVESTIGATION REQUIRED": 0,
+        "RECOVERY OBSERVED": 0
+    }
+
+    for incident in incidents:
+        severity = incident["severity"]
+        status = incident["status"]
+
+        if severity in severity_summary:
+            severity_summary[severity] += 1
+
+        if status in status_summary:
+            status_summary[status] += 1
+
+    return {
+        "application": "CloudPilot AI",
+        "total_incidents": len(incidents),
+        "severity_summary": severity_summary,
+        "status_summary": status_summary,
+        "incidents": incidents
     }

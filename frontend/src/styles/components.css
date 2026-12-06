@@ -1,0 +1,161 @@
+.cp-card {
+  background: var(--color-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-card);
+  padding: 20px;
+}
+
+.cp-card:hover {
+  border-color: #3b82f6;
+  transition: border-color 0.2s ease;
+}
+
+.cp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--color-primary);
+  color: white;
+  font-weight: 600;
+  transition: opacity 0.2s ease;
+}
+
+.cp-button:hover {
+  opacity: 0.85;
+}
+
+.cp-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cp-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.status-healthy {
+  color: var(--color-success);
+}
+
+.status-warning {
+  color: var(--color-warning);
+}
+
+.status-critical {
+  color: var(--color-danger);
+}
+/* CloudPilot AI - Markdown Report */
+
+.cp-markdown {
+  color: #cbd5e1;
+  font-size: 14px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.cp-markdown h1 {
+  color: #ffffff;
+  font-size: 26px;
+  font-weight: 700;
+  margin: 0 0 24px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #334155;
+}
+
+.cp-markdown h2 {
+  color: #60a5fa;
+  font-size: 19px;
+  font-weight: 700;
+  margin: 28px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #334155;
+}
+
+.cp-markdown h3 {
+  color: #e2e8f0;
+  font-size: 16px;
+  font-weight: 700;
+  margin: 20px 0 10px;
+}
+
+.cp-markdown p {
+  margin: 12px 0;
+}
+
+.cp-markdown strong {
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.cp-markdown ul,
+.cp-markdown ol {
+  margin: 12px 0;
+  padding-left: 28px;
+}
+
+.cp-markdown ul {
+  list-style-type: disc;
+}
+
+.cp-markdown ol {
+  list-style-type: decimal;
+}
+
+.cp-markdown li {
+  margin: 6px 0;
+  padding-left: 5px;
+}
+
+.cp-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 18px 0;
+  font-size: 13px;
+}
+
+.cp-markdown th {
+  background: #1e293b;
+  color: #ffffff;
+  font-weight: 700;
+  text-align: left;
+}
+
+.cp-markdown th,
+.cp-markdown td {
+  padding: 12px;
+  border: 1px solid #334155;
+}
+
+.cp-markdown tr:nth-child(even) {
+  background: #111c2f;
+}
+
+.cp-markdown code {
+  background: #1e293b;
+  color: #67e8f9;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+
+.cp-markdown pre {
+  background: #0f172a;
+  padding: 16px;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+.cp-markdown blockquote {
+  border-left: 3px solid #3b82f6;
+  padding-left: 16px;
+  color: #94a3b8;
+  margin: 16px 0;
+}
