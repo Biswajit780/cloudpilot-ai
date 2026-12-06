@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  GitBranch,
   RefreshCw,
   Server,
   ShieldAlert,
@@ -11,6 +12,7 @@ import {
 
 import {
   getServerIncidents,
+  getServerIncidentCorrelations,
   acknowledgeServerIncident,
   reopenServerIncident,
 } from '../services/api'
@@ -212,6 +214,8 @@ function ServerIncidentCard({
 
 function ServerIncidents() {
   const [data, setData] = useState(null)
+  const [correlationData, setCorrelationData] = useState(null)
+  const [correlationError, setCorrelationError] = useState('')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
@@ -229,9 +233,28 @@ function ServerIncidents() {
     if (manual) setRefreshing(true)
 
     try {
-      const result = await getServerIncidents()
-      setData(result)
+      const [incidentResult, correlationResult] = await Promise.allSettled([
+        getServerIncidents(),
+        getServerIncidentCorrelations(),
+      ])
+
+      if (incidentResult.status === 'rejected') {
+        throw incidentResult.reason
+      }
+
+      setData(incidentResult.value)
       setError('')
+
+      if (correlationResult.status === 'fulfilled') {
+        setCorrelationData(correlationResult.value)
+        setCorrelationError('')
+      } else {
+        setCorrelationError(
+          correlationResult.reason?.message ||
+          'Unable to load incident correlations'
+        )
+      }
+
       setLastUpdated(new Date())
     } catch (err) {
       setError(err.message || 'Unable to load server incidents')
@@ -421,6 +444,124 @@ function ServerIncidents() {
         })}
       </div>
 
+
+      {/* AI-Powered Incident Correlation */}
+      <div className="border-b border-slate-800 p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="flex items-center gap-2 font-bold text-white">
+              <GitBranch size={18} className="text-purple-400" />
+              AI-Powered Incident Correlation
+            </h4>
+            <p className="mt-1 text-xs text-slate-500">
+              Rule-based analysis of related incidents within a
+              {` ${correlationData?.window_minutes ?? 15}-minute window`}
+            </p>
+          </div>
+
+          <span className="rounded-full border border-purple-500/30 bg-purple-500/10 px-3 py-1 text-xs font-bold text-purple-400">
+            {correlationData?.total_correlations ?? 0} Correlations
+          </span>
+        </div>
+
+        {correlationError && (
+          <div className="mb-3 rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-3 text-xs text-yellow-400">
+            {correlationError}
+          </div>
+        )}
+
+        {correlationData?.correlations?.length > 0 ? (
+          <div className="space-y-3">
+            {correlationData.correlations.map((correlation) => (
+              <div
+                key={correlation.correlation_id}
+                className="rounded-lg border border-slate-700 bg-slate-900/70 p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-white">
+                    {correlation.rule.replaceAll('_', ' ')}
+                  </span>
+
+                  <span
+                    className={`rounded-full border px-3 py-1 text-xs font-bold ${
+                      correlation.confidence === 'HIGH'
+                        ? 'border-green-500/30 bg-green-500/10 text-green-400'
+                        : 'border-yellow-500/30 bg-yellow-500/10 text-yellow-400'
+                    }`}
+                  >
+                    {correlation.confidence} CONFIDENCE
+                  </span>
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <p className="text-xs text-slate-500">Servers</p>
+                    <div className="mt-1 space-y-1">
+                      {(correlation.servers || []).map((server) => (
+                        <p
+                          key={server.server_id}
+                          className="break-all text-sm text-slate-200"
+                        >
+                          {server.hostname || server.server_id}
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-slate-500">Components</p>
+                    <p className="mt-1 text-sm text-slate-200">
+                      {(correlation.components || []).join(', ') || '—'}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-slate-500">Time Difference</p>
+                    <p className="mt-1 text-sm text-slate-200">
+                      {correlation.time_difference_minutes} minutes
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3 rounded-lg bg-slate-800/70 p-3">
+                  <p className="text-xs font-semibold text-slate-300">
+                    Supporting Evidence
+                  </p>
+                  <p className="mt-1 text-sm text-slate-400">
+                    {correlation.evidence}
+                  </p>
+                </div>
+
+                <div className="mt-3 flex items-start gap-2 text-xs text-yellow-400">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                  <p>{correlation.causation_warning}</p>
+                </div>
+
+                <p className="mt-3 break-all text-xs text-slate-600">
+                  Related Incident IDs: {
+                    (correlation.related_incident_ids || []).join(', ')
+                  }
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-lg bg-slate-900/60 p-5 text-center">
+            <GitBranch className="mx-auto mb-2 text-slate-500" size={25} />
+            <p className="text-sm text-slate-400">
+              {correlationError
+                ? 'Correlation data is currently unavailable.'
+                : 'No related incidents detected.'}
+            </p>
+          </div>
+        )}
+
+        {correlationData?.notice && (
+          <p className="mt-3 text-xs text-slate-500">
+            {correlationData.notice}
+          </p>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 gap-3 border-b border-slate-800 p-5 sm:grid-cols-2 xl:grid-cols-4">
         {[

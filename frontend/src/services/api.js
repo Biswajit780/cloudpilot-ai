@@ -78,6 +78,10 @@ export function getServerIncidents() {
   return requestJSON('/server-incidents')
 }
 
+export async function getServerIncidentCorrelations() {
+  return requestJSON('/server-incidents/correlations')
+}
+
 export function acknowledgeServerIncident(incidentId, acknowledgedBy) {
   return requestJSON(
     `/server-incidents/${encodeURIComponent(incidentId)}/acknowledge`,

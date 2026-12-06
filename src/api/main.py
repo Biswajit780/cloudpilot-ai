@@ -35,6 +35,8 @@ from src.agent.log_analyzer import (
 
 from src.agent.root_cause_analyzer import analyze_incident
 
+from src.api.incident_correlation import correlate_incidents
+
 from src.agent.incident_detector import generate_incidents
 
 from src.api.server_incident_manager import (
@@ -382,6 +384,17 @@ def list_server_incidents():
     sync_server_availability_incidents()
     return get_server_incidents()
 
+
+# Rule-based incident correlation
+@app.get("/server-incidents/correlations")
+def get_server_incident_correlations():
+    sync_server_availability_incidents()
+
+    incident_data = get_server_incidents()
+
+    return correlate_incidents(
+        incident_data["incidents"]
+    )
 
 # AI-powered root cause analysis
 @app.post("/server-incidents/{incident_id}/analyze")
