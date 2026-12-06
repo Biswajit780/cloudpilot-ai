@@ -1,4 +1,12 @@
-import { useEffect, useState, useCallback } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+} from 'react'
+
 import {
   Activity,
   Server,
@@ -7,95 +15,13 @@ import {
   MemoryStick,
   RefreshCw,
 } from 'lucide-react'
-import { Line } from 'react-chartjs-2'
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Tooltip,
-  Filler,
-} from 'chart.js'
 
 import MetricCard from '../components/MetricCard'
 import { getMetrics } from '../services/api'
 
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Tooltip,
-  Filler,
+const ChartCard = lazy(
+  () => import('../components/charts/ChartCard'),
 )
-
-const chartOptions = {
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: {
-    legend: {
-      display: false,
-    },
-  },
-  scales: {
-    x: {
-      grid: { color: 'rgba(148, 163, 184, 0.08)' },
-      ticks: { color: '#64748b' },
-    },
-    y: {
-      min: 0,
-      max: 100,
-      grid: { color: 'rgba(148, 163, 184, 0.08)' },
-      ticks: {
-        color: '#64748b',
-        callback: (value) => `${value}%`,
-      },
-    },
-  },
-}
-
-function ChartCard({ title, subtitle, data, color }) {
-  const chartData = {
-    labels: data.map((item) =>
-      new Date(item.timestamp).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      }),
-    ),
-    datasets: [
-      {
-        label: title,
-        data: data.map((item) => item.value),
-        borderColor: color,
-        backgroundColor: `${color}20`,
-        fill: true,
-        tension: 0.4,
-        pointRadius: 2,
-      },
-    ],
-  }
-
-  return (
-    <section className="cp-card min-w-0">
-      <div className="mb-6">
-        <h3 className="font-semibold text-white">{title}</h3>
-        <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
-      </div>
-
-      <div className="h-64">
-        {data.length > 0 ? (
-          <Line data={chartData} options={chartOptions} />
-        ) : (
-          <div className="flex h-full items-center justify-center text-sm text-slate-500">
-            Collecting metrics...
-          </div>
-        )}
-      </div>
-    </section>
-  )
-}
 
 function Dashboard() {
   const [metrics, setMetrics] = useState(null)
@@ -104,43 +30,65 @@ function Dashboard() {
   const [error, setError] = useState('')
   const [lastUpdated, setLastUpdated] = useState(null)
 
-  const fetchMetrics = useCallback(async () => {
-    try {
-      const response = await getMetrics()
+  const inFlight = useRef(null)
 
-      setMetrics(response)
-      setConnection('CONNECTED')
-      setError('')
-      setLastUpdated(new Date())
-
-      setHistory((previous) => [
-        ...previous,
-        {
-          timestamp: response.system_metrics.timestamp,
-          cpu: response.system_metrics.cpu_usage,
-          memory: response.system_metrics.memory_usage,
-        },
-      ].slice(-20))
-    } catch (err) {
-      setConnection('DISCONNECTED')
-      setError(err.message)
+  const fetchMetrics = useCallback(() => {
+  // Reuse an active request instead of starting another.
+    if (inFlight.current) {
+      return inFlight.current
     }
+
+    const request = (async () => {
+      try {
+        const response = await getMetrics()
+
+        setMetrics(response)
+        setConnection('CONNECTED')
+        setError('')
+        setLastUpdated(new Date())
+
+        setHistory((previous) => [
+          ...previous,
+          {
+            timestamp: response.system_metrics.timestamp,
+            cpu: response.system_metrics.cpu_usage,
+            memory: response.system_metrics.memory_usage,
+          },
+        ].slice(-20))
+      } catch (err) {
+        setConnection('DISCONNECTED')
+        setError(err.message)
+      }
+    })()
+
+    inFlight.current = request
+
+    request.finally(() => {
+      if (inFlight.current === request) {
+        inFlight.current = null
+      }
+    })
+
+    return request
   }, [])
 
   useEffect(() => {
-    // Fetch initial metrics asynchronously
-    const initialFetch = setTimeout(() => {
-      fetchMetrics()
-    }, 0)
+    let timeoutId
+    let cancelled = false
 
-    // Refresh metrics every 5 seconds
-    const interval = setInterval(() => {
-      fetchMetrics()
-    }, 5000)
+    const pollMetrics = async () => {
+      await fetchMetrics()
+
+      if (!cancelled) {
+        timeoutId = setTimeout(pollMetrics, 5000)
+      }
+    }
+
+    timeoutId = setTimeout(pollMetrics, 0)
 
     return () => {
-      clearTimeout(initialFetch)
-      clearInterval(interval)
+      cancelled = true
+      clearTimeout(timeoutId)
     }
   }, [fetchMetrics])
 
@@ -272,29 +220,39 @@ function Dashboard() {
 
       {/* Charts */}
 
-      <section className="grid gap-5 xl:grid-cols-2">
+      {/* Charts */}
 
-        <ChartCard
-          title="CPU Utilization"
-          subtitle="Live CPU usage history · Last 20 samples"
-          data={history.map((item) => ({
-            timestamp: item.timestamp,
-            value: item.cpu,
-          }))}
-          color="#3b82f6"
-        />
+      <Suspense
+        fallback={
+          <div className="cp-card flex min-h-64 items-center justify-center text-slate-400">
+            Loading charts...
+          </div>
+        }
+      >
+        <section className="grid gap-5 xl:grid-cols-2">
 
-        <ChartCard
-          title="Memory Utilization"
-          subtitle="Live memory usage history · Last 20 samples"
-          data={history.map((item) => ({
-            timestamp: item.timestamp,
-            value: item.memory,
-          }))}
-          color="#06b6d4"
-        />
+          <ChartCard
+            title="CPU Utilization"
+            subtitle="Live CPU usage history · Last 20 samples"
+            data={history.map((item) => ({
+              timestamp: item.timestamp,
+              value: item.cpu,
+            }))}
+            color="#3b82f6"
+          />
 
-      </section>
+          <ChartCard
+            title="Memory Utilization"
+            subtitle="Live memory usage history · Last 20 samples"
+            data={history.map((item) => ({
+              timestamp: item.timestamp,
+              value: item.memory,
+            }))}
+            color="#06b6d4"
+          />
+
+        </section>
+      </Suspense>
 
       {/* Server inventory */}
 

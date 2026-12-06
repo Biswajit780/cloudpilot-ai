@@ -1,11 +1,14 @@
-import { useState } from 'react'
-import { Construction } from 'lucide-react'
+import { lazy, Suspense, useState } from 'react'
+import { Construction, LoaderCircle } from 'lucide-react'
+
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
-import Dashboard from './pages/Dashboard'
-import Incidents from './pages/Incidents'
-import LiveLogs from './components/logs/LiveLogs'
-import Servers from './pages/Servers'
+
+// Lazy-loaded pages
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Incidents = lazy(() => import('./pages/Incidents'))
+const LiveLogs = lazy(() => import('./components/logs/LiveLogs'))
+const Servers = lazy(() => import('./pages/Servers'))
 
 function ComingSoon({ title }) {
   return (
@@ -25,6 +28,15 @@ function ComingSoon({ title }) {
         UNDER DEVELOPMENT
       </span>
     </section>
+  )
+}
+
+function PageLoader() {
+  return (
+    <div className="cp-card flex min-h-64 items-center justify-center text-slate-400">
+      <LoaderCircle className="mr-3 animate-spin" size={22} />
+      Loading module...
+    </div>
   )
 }
 
@@ -84,7 +96,9 @@ function App() {
         />
 
         <div className="mx-auto max-w-[1600px] p-5 md:p-8">
-          {renderPage()}
+          <Suspense fallback={<PageLoader />}>
+            {renderPage()}
+          </Suspense>
         </div>
       </main>
     </div>
