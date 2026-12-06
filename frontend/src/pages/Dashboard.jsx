@@ -76,19 +76,49 @@ function Dashboard() {
     let timeoutId
     let cancelled = false
 
-    const pollMetrics = async () => {
-      await fetchMetrics()
+    const scheduleNextPoll = () => {
+      clearTimeout(timeoutId)
 
-      if (!cancelled) {
+      if (!cancelled && !document.hidden) {
         timeoutId = setTimeout(pollMetrics, 5000)
       }
     }
 
-    timeoutId = setTimeout(pollMetrics, 0)
+    const pollMetrics = async () => {
+      if (cancelled || document.hidden) {
+        return
+      }
+
+      await fetchMetrics()
+
+      scheduleNextPoll()
+    }
+
+    const handleVisibilityChange = () => {
+      clearTimeout(timeoutId)
+
+      if (!document.hidden) {
+        pollMetrics()
+      }
+    }
+
+    document.addEventListener(
+      'visibilitychange',
+      handleVisibilityChange,
+    )
+
+    if (!document.hidden) {
+      timeoutId = setTimeout(pollMetrics, 0)
+    }
 
     return () => {
       cancelled = true
       clearTimeout(timeoutId)
+
+      document.removeEventListener(
+        'visibilitychange',
+        handleVisibilityChange,
+      )
     }
   }, [fetchMetrics])
 
