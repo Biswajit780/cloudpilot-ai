@@ -33,6 +33,8 @@ from src.agent.log_analyzer import (
     generate_ai_analysis
 )
 
+from src.agent.root_cause_analyzer import analyze_incident
+
 from src.agent.incident_detector import generate_incidents
 
 from src.api.server_incident_manager import (
@@ -379,6 +381,62 @@ def server_metrics(server_id: str, limit: int = 50):
 def list_server_incidents():
     sync_server_availability_incidents()
     return get_server_incidents()
+
+
+# AI-powered root cause analysis
+@app.post("/server-incidents/{incident_id}/analyze")
+def analyze_server_incident_route(incident_id: str):
+
+    sync_server_availability_incidents()
+
+    incident_data = get_server_incidents()
+
+    incident = next(
+        (
+            item for item in incident_data["incidents"]
+            if item["incident_id"] == incident_id
+        ),
+        None
+    )
+
+    if incident is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Server incident not found"
+        )
+
+    metrics_result = get_server_metrics(
+        incident["server_id"],
+        limit=20
+    )
+
+    if metrics_result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Server not found"
+        )
+
+    related_incidents = [
+        item
+        for item in incident_data["incidents"]
+        if item["server_id"] == incident["server_id"]
+        and item["incident_id"] != incident_id
+    ][:8]
+
+    result = analyze_incident(
+        incident,
+        metrics_result["metrics"],
+        related_incidents
+    )
+
+    return {
+        "application": "CloudPilot AI",
+        "incident_id": incident_id,
+        "server": metrics_result["server"],
+        "metrics_analyzed": metrics_result["count"],
+        "related_incidents_count": len(related_incidents),
+        **result
+    }
 
 
 # Acknowledge a server incident
