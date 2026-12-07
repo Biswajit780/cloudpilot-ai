@@ -43,6 +43,26 @@ def initialize_database():
             )
         """)
 
+        # Add infrastructure metadata to existing server records
+        server_columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(servers)"
+            ).fetchall()
+        }
+
+        if "environment" not in server_columns:
+            connection.execute("""
+                ALTER TABLE servers
+                ADD COLUMN environment TEXT NOT NULL DEFAULT 'Unassigned'
+            """)
+
+        if "server_group" not in server_columns:
+            connection.execute("""
+                ALTER TABLE servers
+                ADD COLUMN server_group TEXT NOT NULL DEFAULT 'Default'
+            """)
+
         # Historical metrics collected from servers
         connection.execute("""
             CREATE TABLE IF NOT EXISTS server_metrics (

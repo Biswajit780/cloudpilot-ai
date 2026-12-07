@@ -14,6 +14,7 @@ import {
 import {
   getServers,
   getServerPrediction,
+  updateServerMetadata,
 } from '../services/api'
 import ServerPrediction from '../components/ServerPrediction'
 
@@ -73,12 +74,42 @@ function MetricBar({ label, value, icon: Icon }) {
   )
 }
 
-function ServerCard({ server }) {
+function ServerCard({ server, onMetadataSaved }) {
   const online = server.status === 'ONLINE'
 
   const [prediction, setPrediction] = useState(null)
   const [predictionLoading, setPredictionLoading] = useState(online)
   const [predictionError, setPredictionError] = useState('')
+
+  const [environment, setEnvironment] = useState(
+    server.environment || 'Unassigned',
+  )
+  const [serverGroup, setServerGroup] = useState(
+    server.server_group || 'Default',
+  )
+  const [savingMetadata, setSavingMetadata] = useState(false)
+  const [metadataMessage, setMetadataMessage] = useState('')
+  const [metadataError, setMetadataError] = useState('')
+
+  const handleMetadataSave = async () => {
+    setSavingMetadata(true)
+    setMetadataMessage('')
+    setMetadataError('')
+
+    try {
+      await updateServerMetadata(server.server_id, {
+        environment,
+        server_group: serverGroup.trim(),
+      })
+
+      setMetadataMessage('Metadata saved successfully.')
+      onMetadataSaved()
+    } catch (err) {
+      setMetadataError(err.message || 'Unable to save metadata.')
+    } finally {
+      setSavingMetadata(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -153,6 +184,60 @@ function ServerCard({ server }) {
       <p className="mb-5 truncate text-xs text-slate-500" title={server.platform}>
         {server.platform}
       </p>
+
+      <div className="mb-5 rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+        <h4 className="mb-3 text-sm font-semibold text-white">
+          Infrastructure Metadata
+        </h4>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="block text-xs text-slate-400">
+            Environment
+            <select
+              value={environment}
+              onChange={(event) => setEnvironment(event.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
+            >
+              <option value="Unassigned">Unassigned</option>
+              <option value="Development">Development</option>
+              <option value="Staging">Staging</option>
+              <option value="Production">Production</option>
+            </select>
+          </label>
+
+          <label className="block text-xs text-slate-400">
+            Server Group
+            <input
+              type="text"
+              value={serverGroup}
+              maxLength={80}
+              onChange={(event) => setServerGroup(event.target.value)}
+              placeholder="e.g. Web Servers"
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
+            />
+          </label>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div aria-live="polite" className="text-xs">
+            {metadataMessage && (
+              <span className="text-emerald-400">{metadataMessage}</span>
+            )}
+            {metadataError && (
+              <span className="text-red-400">{metadataError}</span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleMetadataSave}
+            disabled={savingMetadata || !serverGroup.trim()}
+            className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {savingMetadata ? 'Saving...' : 'Save Metadata'}
+          </button>
+        </div>
+      </div>
 
       {!online && (
         <div className="mb-5 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-400">
@@ -229,6 +314,8 @@ function Servers() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
+  const [environmentFilter, setEnvironmentFilter] = useState('All')
+  const [groupFilter, setGroupFilter] = useState('All')
 
   const fetchServers = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true)
@@ -265,6 +352,26 @@ function Servers() {
   ).length
 
   const offlineCount = servers.length - onlineCount
+
+  const environments = [
+    ...new Set(servers.map((server) => server.environment || 'Unassigned')),
+  ].sort()
+
+  const serverGroups = [
+    ...new Set(servers.map((server) => server.server_group || 'Default')),
+  ].sort()
+
+  const filteredServers = servers.filter((server) => {
+    const matchesEnvironment =
+      environmentFilter === 'All' ||
+      (server.environment || 'Unassigned') === environmentFilter
+
+    const matchesGroup =
+      groupFilter === 'All' ||
+      (server.server_group || 'Default') === groupFilter
+
+    return matchesEnvironment && matchesGroup
+  })
 
   const stats = [
     {
@@ -346,6 +453,40 @@ function Servers() {
         })}
       </div>
 
+      <div className="cp-card grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
+        <label className="block text-sm text-slate-400">
+          Filter by Environment
+          <select
+            value={environmentFilter}
+            onChange={(event) => setEnvironmentFilter(event.target.value)}
+            className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
+          >
+            <option value="All">All Environments</option>
+            {environments.map((environment) => (
+              <option key={environment} value={environment}>
+                {environment}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="block text-sm text-slate-400">
+          Filter by Server Group
+          <select
+            value={groupFilter}
+            onChange={(event) => setGroupFilter(event.target.value)}
+            className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
+          >
+            <option value="All">All Server Groups</option>
+            {serverGroups.map((group) => (
+              <option key={group} value={group}>
+                {group}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
       <div className="flex items-center gap-2">
         <Network size={18} className="text-cyan-400" />
         <h3 className="font-semibold text-white">
@@ -366,8 +507,12 @@ function Servers() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          {servers.map((server) => (
-            <ServerCard key={server.server_id} server={server} />
+          {filteredServers.map((server) => (
+            <ServerCard
+              key={server.server_id}
+              server={server}
+              onMetadataSaved={() => fetchServers()}
+            />
           ))}
         </div>
       )}

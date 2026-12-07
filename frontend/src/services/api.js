@@ -68,6 +68,16 @@ export function getServers() {
   return requestJSON('/servers')
 }
 
+export function updateServerMetadata(serverId, metadata) {
+  return requestJSON(
+    `/servers/${encodeURIComponent(serverId)}/metadata`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(metadata),
+    },
+  )
+}
+
 export function getServerMetrics(serverId, limit = 50) {
   return requestJSON(
     `/servers/${encodeURIComponent(serverId)}/metrics?limit=${limit}`,

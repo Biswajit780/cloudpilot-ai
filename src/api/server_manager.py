@@ -142,6 +142,32 @@ def get_servers():
     return servers
 
 
+
+def update_server_metadata(server_id, environment, server_group):
+    """Update environment and group metadata for a registered server."""
+
+    with get_connection() as connection:
+        cursor = connection.execute("""
+            UPDATE servers
+            SET environment = ?,
+                server_group = ?
+            WHERE server_id = ?
+        """, (environment, server_group, server_id))
+
+        connection.commit()
+
+        if cursor.rowcount == 0:
+            return None
+
+        row = connection.execute("""
+            SELECT server_id, hostname, environment, server_group
+            FROM servers
+            WHERE server_id = ?
+        """, (server_id,)).fetchone()
+
+    return dict(row)
+
+
 def get_server_metrics(server_id, limit=50):
     """Return recent metric history for one server."""
 

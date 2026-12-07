@@ -13,7 +13,8 @@ from fastapi import Header
 from src.api.server_manager import (
     receive_heartbeat,
     get_servers,
-    get_server_metrics
+    get_server_metrics,
+    update_server_metadata
 )
 
 from pydantic import BaseModel, Field
@@ -58,6 +59,17 @@ from src.api.server_incident_manager import (
 
 class AcknowledgmentRequest(BaseModel):
     acknowledged_by: str = Field(min_length=1, max_length=100)
+
+class ServerMetadataUpdate(BaseModel):
+    environment: str = Field(
+        pattern="^(Development|Staging|Production|Unassigned)$"
+    )
+    server_group: str = Field(
+        min_length=1,
+        max_length=80,
+        strip_whitespace=True
+    )
+
 
 class ServerHeartbeat(BaseModel):
     server_id: str
@@ -385,6 +397,29 @@ def list_servers():
         "count": len(servers),
         "servers": servers
     }
+
+@app.put("/servers/{server_id}/metadata")
+def update_server_metadata_route(
+    server_id: str,
+    data: ServerMetadataUpdate
+):
+    result = update_server_metadata(
+        server_id,
+        data.environment,
+        data.server_group
+    )
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Server not found"
+        )
+
+    return {
+        "message": "Server metadata updated successfully",
+        "server": result
+    }
+
 
 @app.get("/servers/{server_id}/metrics")
 def server_metrics(server_id: str, limit: int = 50):
