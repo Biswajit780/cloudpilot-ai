@@ -10,6 +10,7 @@ const Incidents = lazy(() => import('./pages/Incidents'))
 const LiveLogs = lazy(() => import('./components/logs/LiveLogs'))
 const Servers = lazy(() => import('./pages/Servers'))
 const Forecasting = lazy(() => import('./pages/Forecasting'))
+const ServerDetails = lazy(() => import('./pages/ServerDetails'))
 
 function ComingSoon({ title }) {
   return (
@@ -43,6 +44,7 @@ function PageLoader() {
 
 function App() {
   const [activePage, setActivePage] = useState('Dashboard')
+  const [selectedServerId, setSelectedServerId] = useState(null)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
@@ -51,8 +53,24 @@ function App() {
     setMobileMenuOpen(false)
   }
 
+  function viewServer(serverId) {
+    setSelectedServerId(serverId)
+    setActivePage('Server Details')
+    setMobileMenuOpen(false)
+  }
+
   function renderPage() {
-    if (activePage === 'Servers') return <Servers />
+    if (activePage === 'Server Details' && selectedServerId) {
+      return (
+        <ServerDetails
+          serverId={selectedServerId}
+          onBack={() => navigateTo('Servers')}
+        />
+      )
+    }
+    if (activePage === 'Servers') {
+      return <Servers onViewServer={viewServer} />
+    }
     if (activePage === 'Forecasting') return <Forecasting />
     if (activePage === 'Dashboard') return <Dashboard />
     if (activePage === 'Incidents') return <Incidents />

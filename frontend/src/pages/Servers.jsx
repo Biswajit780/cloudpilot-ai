@@ -74,7 +74,7 @@ function MetricBar({ label, value, icon: Icon }) {
   )
 }
 
-function ServerCard({ server, onMetadataSaved }) {
+function ServerCard({ server, onMetadataSaved, onViewDetails }) {
   const online = server.status === 'ONLINE'
 
   const [prediction, setPrediction] = useState(null)
@@ -184,6 +184,14 @@ function ServerCard({ server, onMetadataSaved }) {
       <p className="mb-5 truncate text-xs text-slate-500" title={server.platform}>
         {server.platform}
       </p>
+
+      <button
+        type="button"
+        onClick={() => onViewDetails(server.server_id)}
+        className="mb-5 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm font-semibold text-cyan-400 transition hover:bg-cyan-500/20"
+      >
+        View Server Details →
+      </button>
 
       <div className="mb-5 rounded-xl border border-slate-800 bg-slate-900/50 p-4">
         <h4 className="mb-3 text-sm font-semibold text-white">
@@ -309,7 +317,7 @@ function ServerCard({ server, onMetadataSaved }) {
   )
 }
 
-function Servers() {
+function Servers({ onViewServer }) {
   const [servers, setServers] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -512,6 +520,7 @@ function Servers() {
               key={server.server_id}
               server={server}
               onMetadataSaved={() => fetchServers()}
+              onViewDetails={onViewServer}
             />
           ))}
         </div>
