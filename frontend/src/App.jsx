@@ -9,6 +9,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Incidents = lazy(() => import('./pages/Incidents'))
 const LiveLogs = lazy(() => import('./components/logs/LiveLogs'))
 const Servers = lazy(() => import('./pages/Servers'))
+const Forecasting = lazy(() => import('./pages/Forecasting'))
 
 function ComingSoon({ title }) {
   return (
@@ -52,6 +53,7 @@ function App() {
 
   function renderPage() {
     if (activePage === 'Servers') return <Servers />
+    if (activePage === 'Forecasting') return <Forecasting />
     if (activePage === 'Dashboard') return <Dashboard />
     if (activePage === 'Incidents') return <Incidents />
     if (activePage === 'Logs') return <LiveLogs />

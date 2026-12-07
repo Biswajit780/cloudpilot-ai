@@ -125,6 +125,63 @@ def initialize_database():
             ON server_incident_events(incident_id, created_at)
         """)
 
+        # Historical forecasting snapshots
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS forecast_snapshots (
+                snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                server_id TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                risk_score INTEGER,
+                risk_level TEXT NOT NULL,
+                primary_risk TEXT,
+                predictions_json TEXT NOT NULL,
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_forecast_snapshots_server_time
+            ON forecast_snapshots(server_id, timestamp)
+        """)
+
+        # Persistent early-warning alerts
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS forecast_alerts (
+                alert_id TEXT PRIMARY KEY,
+                server_id TEXT NOT NULL,
+                component TEXT NOT NULL,
+                alert_type TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                message TEXT NOT NULL,
+                current_value REAL,
+                threshold_value REAL,
+                estimated_minutes REAL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                acknowledged_by TEXT,
+                acknowledged_at TEXT,
+                resolved_at TEXT,
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_forecast_alerts_server_status
+            ON forecast_alerts(server_id, status)
+        """)
+
+        # Prevent duplicate active alerts for the same resource and type
+        connection.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_active_forecast_alert
+            ON forecast_alerts(server_id, component, alert_type)
+            WHERE status = 'ACTIVE'
+        """)
+
         connection.commit()
 
 def get_all_acknowledgments():

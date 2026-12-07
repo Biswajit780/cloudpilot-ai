@@ -1,4 +1,11 @@
 from src.agent.incident_predictor import predict_server_incident
+from src.api.forecast_manager import (
+    process_server_forecast,
+    get_forecast_summary,
+    get_forecast_history,
+    get_forecast_alerts,
+    acknowledge_forecast_alert,
+)
 import os
 import secrets
 
@@ -15,7 +22,8 @@ from src.api.database import (
     initialize_database,
     get_all_acknowledgments,
     save_acknowledgment,
-    remove_acknowledgment
+    remove_acknowledgment,
+    get_connection
 )
 
 from pathlib import Path
@@ -353,9 +361,20 @@ def server_heartbeat(
 
     detected_incidents = evaluate_metric_incidents(heartbeat_data)
 
+    metric_history = get_server_metrics(
+        heartbeat_data["server_id"],
+        limit=50,
+    )
+
+    forecast = process_server_forecast(
+        heartbeat_data["server_id"],
+        metric_history["metrics"] if metric_history else [],
+    )
+
     return {
         **heartbeat_result,
-        "detected_incidents": detected_incidents
+        "detected_incidents": detected_incidents,
+        "forecast": forecast,
     }
 
 @app.get("/servers")
@@ -400,6 +419,74 @@ def server_incident_prediction(server_id: str):
         "server": metrics_result["server"],
         **prediction
     }
+
+# Forecasting dashboard APIs
+@app.get("/forecast/summary")
+def forecast_summary_route():
+    return get_forecast_summary()
+
+
+@app.get("/forecast/history")
+def forecast_history_route(
+    server_id: str | None = None,
+    hours: int = 24,
+):
+    if hours < 1 or hours > 168:
+        raise HTTPException(
+            status_code=400,
+            detail="Hours must be between 1 and 168."
+        )
+
+    result = get_forecast_history(server_id, hours)
+
+    if server_id and result["count"] == 0:
+        with get_connection() as connection:
+            server = connection.execute(
+                "SELECT server_id FROM servers WHERE server_id = ?",
+                (server_id,),
+            ).fetchone()
+
+        if server is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Server not found."
+            )
+
+    return result
+
+
+@app.get("/forecast/alerts")
+def forecast_alerts_route(status: str | None = None):
+    try:
+        return get_forecast_alerts(status)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        ) from error
+
+
+@app.put("/forecast/alerts/{alert_id}/acknowledge")
+def acknowledge_forecast_alert_route(
+    alert_id: str,
+    data: AcknowledgmentRequest,
+):
+    result = acknowledge_forecast_alert(
+        alert_id,
+        data.acknowledged_by,
+    )
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Active forecast alert not found."
+        )
+
+    return {
+        "message": "Forecast alert acknowledged.",
+        "alert": result,
+    }
+
 
 # Retrieve server-specific incidents
 @app.get("/server-incidents")

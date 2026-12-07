@@ -108,3 +108,41 @@ export function reopenServerIncident(incidentId) {
     },
   )
 }
+
+
+export function getForecastSummary() {
+  return requestJSON('/forecast/summary')
+}
+
+export function getForecastHistory(serverId = null, hours = 24) {
+  const params = new URLSearchParams({ hours: String(hours) })
+
+  if (serverId) {
+    params.set('server_id', serverId)
+  }
+
+  return requestJSON(`/forecast/history?${params.toString()}`)
+}
+
+export function getForecastAlerts(status = null) {
+  const params = new URLSearchParams()
+
+  if (status) {
+    params.set('status', status)
+  }
+
+  const query = params.toString()
+  return requestJSON(`/forecast/alerts${query ? `?${query}` : ''}`)
+}
+
+export function acknowledgeForecastAlert(alertId, acknowledgedBy) {
+  return requestJSON(
+    `/forecast/alerts/${encodeURIComponent(alertId)}/acknowledge`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        acknowledged_by: acknowledgedBy,
+      }),
+    },
+  )
+}

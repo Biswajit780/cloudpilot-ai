@@ -25,6 +25,7 @@ const navigation = [
     heading: 'MONITORING',
     items: [
       { label: 'Servers', icon: Server },
+      { label: 'Forecasting', icon: Activity },
       { label: 'Network', icon: Network },
       { label: 'Incidents', icon: ClipboardList },
       { label: 'Logs', icon: ScrollText },
