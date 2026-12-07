@@ -74,6 +74,12 @@ export function getServerMetrics(serverId, limit = 50) {
   )
 }
 
+export function getServerPrediction(serverId) {
+  return requestJSON(
+    `/servers/${encodeURIComponent(serverId)}/prediction`,
+  )
+}
+
 export function getServerIncidents() {
   return requestJSON('/server-incidents')
 }

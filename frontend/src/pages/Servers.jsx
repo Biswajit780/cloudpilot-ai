@@ -11,7 +11,11 @@ import {
   WifiOff,
 } from 'lucide-react'
 
-import { getServers } from '../services/api'
+import {
+  getServers,
+  getServerPrediction,
+} from '../services/api'
+import ServerPrediction from '../components/ServerPrediction'
 
 function formatBytes(bytes) {
   if (bytes === null || bytes === undefined) return '—'
@@ -71,6 +75,50 @@ function MetricBar({ label, value, icon: Icon }) {
 
 function ServerCard({ server }) {
   const online = server.status === 'ONLINE'
+
+  const [prediction, setPrediction] = useState(null)
+  const [predictionLoading, setPredictionLoading] = useState(online)
+  const [predictionError, setPredictionError] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    if (!online) {
+      return () => {
+        active = false
+      }
+    }
+
+    const loadPrediction = async () => {
+      try {
+        const data = await getServerPrediction(server.server_id)
+
+        if (active) {
+          setPrediction(data)
+          setPredictionError('')
+        }
+      } catch (err) {
+        if (active) {
+          setPredictionError(
+            err.message || 'Unable to load server prediction',
+          )
+        }
+      } finally {
+        if (active) {
+          setPredictionLoading(false)
+        }
+      }
+    }
+
+    loadPrediction()
+
+    const interval = setInterval(loadPrediction, 15000)
+
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
+  }, [online, server.server_id])
 
   return (
     <article className="cp-card p-5">
@@ -160,6 +208,18 @@ function ServerCard({ server }) {
       <div className="mt-3 text-xs text-slate-500">
         Metrics collected: {server.metric_count}
       </div>
+
+      {online ? (
+        <ServerPrediction
+          prediction={prediction}
+          loading={predictionLoading}
+          error={predictionError}
+        />
+      ) : (
+        <div className="mt-5 rounded-xl border border-slate-800 p-4 text-sm text-slate-500">
+          Incident prediction is unavailable while this server is offline.
+        </div>
+      )}
     </article>
   )
 }

@@ -1,3 +1,4 @@
+from src.agent.incident_predictor import predict_server_incident
 import os
 import secrets
 
@@ -377,6 +378,28 @@ def server_metrics(server_id: str, limit: int = 50):
         )
 
     return result
+
+
+@app.get("/servers/{server_id}/prediction")
+def server_incident_prediction(server_id: str):
+    """Predict potential resource incidents for one server."""
+
+    metrics_result = get_server_metrics(server_id, limit=50)
+
+    if metrics_result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Server not found"
+        )
+
+    prediction = predict_server_incident(
+        metrics_result["metrics"]
+    )
+
+    return {
+        "server": metrics_result["server"],
+        **prediction
+    }
 
 # Retrieve server-specific incidents
 @app.get("/server-incidents")
