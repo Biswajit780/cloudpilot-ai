@@ -14,7 +14,9 @@ from src.api.server_manager import (
     receive_heartbeat,
     get_servers,
     get_server_metrics,
-    update_server_metadata
+    update_server_metadata,
+    save_server_infrastructure,
+    get_server_infrastructure
 )
 
 from pydantic import BaseModel, Field
@@ -86,6 +88,9 @@ class ServerHeartbeat(BaseModel):
 
     network_sent_bytes: int = Field(ge=0)
     network_recv_bytes: int = Field(ge=0)
+
+    # Optional for compatibility with older monitoring agents
+    infrastructure: dict | None = None
 
 # Project configuration
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -369,7 +374,16 @@ def server_heartbeat(
 
     heartbeat_data = data.model_dump()
 
+    # Keep infrastructure inventory separate from metric processing
+    infrastructure = heartbeat_data.pop("infrastructure", None)
+
     heartbeat_result = receive_heartbeat(heartbeat_data)
+
+    if infrastructure:
+        save_server_infrastructure(
+            heartbeat_data["server_id"],
+            infrastructure
+        )
 
     detected_incidents = evaluate_metric_incidents(heartbeat_data)
 
@@ -432,6 +446,31 @@ def server_metrics(server_id: str, limit: int = 50):
         )
 
     return result
+
+
+@app.get("/servers/{server_id}/infrastructure")
+def server_infrastructure(server_id: str):
+    """Return the latest discovered infrastructure for a server."""
+
+    servers = get_servers()
+    server = next(
+        (item for item in servers if item["server_id"] == server_id),
+        None
+    )
+
+    if server is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Server not found"
+        )
+
+    inventory = get_server_infrastructure(server_id)
+
+    return {
+        "server_id": server_id,
+        "status": "AVAILABLE" if inventory else "PENDING",
+        "infrastructure": inventory
+    }
 
 
 @app.get("/servers/{server_id}/prediction")

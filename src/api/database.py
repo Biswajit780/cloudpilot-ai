@@ -202,6 +202,28 @@ def initialize_database():
             WHERE status = 'ACTIVE'
         """)
 
+        # Latest infrastructure inventory for each monitored server
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS server_infrastructure (
+                server_id TEXT PRIMARY KEY,
+                os_name TEXT,
+                os_version TEXT,
+                os_id TEXT,
+                kernel_version TEXT,
+                architecture TEXT,
+                cpu_model TEXT,
+                cpu_physical_cores INTEGER,
+                cpu_logical_cores INTEGER,
+                total_memory_mb REAL,
+                total_memory_gb REAL,
+                uptime_seconds INTEGER,
+                discovered_at TEXT NOT NULL,
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
         connection.commit()
 
 def get_all_acknowledgments():

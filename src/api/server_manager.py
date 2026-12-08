@@ -222,3 +222,81 @@ def refresh_server_statuses():
         connection.commit()
 
     return [dict(row) for row in rows]
+
+def save_server_infrastructure(server_id, inventory):
+    """Save or update the latest infrastructure inventory for a server."""
+
+    with get_connection() as connection:
+        server = connection.execute("""
+            SELECT server_id
+            FROM servers
+            WHERE server_id = ?
+        """, (server_id,)).fetchone()
+
+        if server is None:
+            return None
+
+        connection.execute("""
+            INSERT INTO server_infrastructure (
+                server_id,
+                os_name,
+                os_version,
+                os_id,
+                kernel_version,
+                architecture,
+                cpu_model,
+                cpu_physical_cores,
+                cpu_logical_cores,
+                total_memory_mb,
+                total_memory_gb,
+                uptime_seconds,
+                discovered_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+
+            ON CONFLICT(server_id)
+            DO UPDATE SET
+                os_name = excluded.os_name,
+                os_version = excluded.os_version,
+                os_id = excluded.os_id,
+                kernel_version = excluded.kernel_version,
+                architecture = excluded.architecture,
+                cpu_model = excluded.cpu_model,
+                cpu_physical_cores = excluded.cpu_physical_cores,
+                cpu_logical_cores = excluded.cpu_logical_cores,
+                total_memory_mb = excluded.total_memory_mb,
+                total_memory_gb = excluded.total_memory_gb,
+                uptime_seconds = excluded.uptime_seconds,
+                discovered_at = excluded.discovered_at
+        """, (
+            server_id,
+            inventory.get("os_name"),
+            inventory.get("os_version"),
+            inventory.get("os_id"),
+            inventory.get("kernel_version"),
+            inventory.get("architecture"),
+            inventory.get("cpu_model"),
+            inventory.get("cpu_physical_cores"),
+            inventory.get("cpu_logical_cores"),
+            inventory.get("total_memory_mb"),
+            inventory.get("total_memory_gb"),
+            inventory.get("uptime_seconds"),
+            inventory.get("discovered_at"),
+        ))
+
+        connection.commit()
+
+    return get_server_infrastructure(server_id)
+
+
+def get_server_infrastructure(server_id):
+    """Retrieve the latest infrastructure inventory for a server."""
+
+    with get_connection() as connection:
+        row = connection.execute("""
+            SELECT *
+            FROM server_infrastructure
+            WHERE server_id = ?
+        """, (server_id,)).fetchone()
+
+    return dict(row) if row else None

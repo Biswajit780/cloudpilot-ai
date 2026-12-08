@@ -17,6 +17,7 @@ import {
   getServerMetrics,
   getServerIncidents,
   getServerPrediction,
+  getServerInfrastructure,
 } from '../services/api'
 
 import ChartCard from '../components/charts/ChartCard'
@@ -133,6 +134,7 @@ function ServerDetails({ serverId, onBack }) {
   const [metrics, setMetrics] = useState([])
   const [incidents, setIncidents] = useState([])
   const [prediction, setPrediction] = useState(null)
+  const [infrastructure, setInfrastructure] = useState(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
@@ -157,6 +159,14 @@ function ServerDetails({ serverId, onBack }) {
       }
 
       setServer(selectedServer)
+
+      // Inventory is optional; its failure must not block server monitoring.
+      try {
+        const inventoryData = await getServerInfrastructure(serverId)
+        setInfrastructure(inventoryData.infrastructure || null)
+      } catch {
+        setInfrastructure(null)
+      }
 
       setMetrics(
         (metricData.metrics || [])
@@ -311,6 +321,63 @@ function ServerDetails({ serverId, onBack }) {
           <span>Group: {server.server_group || 'Default'}</span>
           <span>Platform: {server.platform || 'Unknown'}</span>
         </div>
+      </section>
+
+      <section className="cp-card p-5">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-semibold text-white">
+              Infrastructure Inventory
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Discovered hardware and operating system information
+            </p>
+          </div>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
+            infrastructure
+              ? 'bg-emerald-500/10 text-emerald-400'
+              : 'bg-amber-500/10 text-amber-400'
+          }`}>
+            {infrastructure ? 'AVAILABLE' : 'PENDING'}
+          </span>
+        </div>
+
+        {infrastructure ? (
+          <>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {[
+                ['Operating System', [infrastructure.os_name, infrastructure.os_version].filter(Boolean).join(' ') || '—'],
+                ['Kernel', infrastructure.kernel_version || '—'],
+                ['Architecture', infrastructure.architecture || '—'],
+                ['CPU Model', infrastructure.cpu_model || '—'],
+                ['Physical Cores', infrastructure.cpu_physical_cores ?? '—'],
+                ['Logical Cores', infrastructure.cpu_logical_cores ?? '—'],
+                ['Total RAM', infrastructure.total_memory_gb != null ? `${infrastructure.total_memory_gb} GB` : '—'],
+                ['Uptime', formatDuration(infrastructure.uptime_seconds)],
+                ['OS Identifier', infrastructure.os_id || '—'],
+              ].map(([label, value]) => (
+                <div
+                  key={label}
+                  className="rounded-lg border border-slate-800 bg-slate-950/40 p-4"
+                >
+                  <p className="text-xs text-slate-500">{label}</p>
+                  <p className="mt-2 break-words text-sm font-semibold text-slate-200">
+                    {value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <p className="mt-4 text-xs text-slate-500">
+              Last discovered: {formatTime(infrastructure.discovered_at)}
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-slate-500">
+            Infrastructure inventory has not been received yet. It will appear
+            after the monitoring agent sends its next successful heartbeat.
+          </p>
+        )}
       </section>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

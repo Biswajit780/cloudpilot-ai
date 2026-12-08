@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import psutil
 
 from src.agent.collector import collect_metrics
+from src.agent.infrastructure_discovery import discover_infrastructure
 
 
 # Persistent identity for this monitored server
@@ -141,6 +142,7 @@ def collect_server_data():
 
         "network_sent_bytes": network.bytes_sent,
         "network_recv_bytes": network.bytes_recv,
+        "infrastructure": discover_infrastructure(),
     }
 
     return server_data
