@@ -35,6 +35,44 @@ def get_cpu_model():
     return model or "Unknown"
 
 
+
+def discover_disk_inventory():
+    """Discover mounted disk partitions and their storage utilization."""
+
+    disks = []
+
+    try:
+        partitions = psutil.disk_partitions(all=False)
+
+        for partition in partitions:
+            # Skip pseudo filesystems and inaccessible mount points.
+            if partition.fstype in ("", "squashfs", "tmpfs", "devtmpfs", "iso9660", "udf"):
+                continue
+
+            try:
+                usage = psutil.disk_usage(partition.mountpoint)
+            except (PermissionError, OSError):
+                continue
+
+            disks.append({
+                "device": partition.device,
+                "mountpoint": partition.mountpoint,
+                "filesystem": partition.fstype,
+                "total_bytes": usage.total,
+                "used_bytes": usage.used,
+                "free_bytes": usage.free,
+                "total_gb": round(usage.total / (1024 ** 3), 2),
+                "used_gb": round(usage.used / (1024 ** 3), 2),
+                "free_gb": round(usage.free / (1024 ** 3), 2),
+                "usage_percent": usage.percent,
+            })
+
+    except (PermissionError, OSError):
+        pass
+
+    return disks
+
+
 def discover_infrastructure():
     os_info = get_os_information()
 

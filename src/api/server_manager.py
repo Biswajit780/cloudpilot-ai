@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone, timedelta
 
 from src.api.database import get_connection
@@ -250,9 +251,10 @@ def save_server_infrastructure(server_id, inventory):
                 total_memory_mb,
                 total_memory_gb,
                 uptime_seconds,
-                discovered_at
+                discovered_at,
+                disks_json
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 
             ON CONFLICT(server_id)
             DO UPDATE SET
@@ -267,7 +269,8 @@ def save_server_infrastructure(server_id, inventory):
                 total_memory_mb = excluded.total_memory_mb,
                 total_memory_gb = excluded.total_memory_gb,
                 uptime_seconds = excluded.uptime_seconds,
-                discovered_at = excluded.discovered_at
+                discovered_at = excluded.discovered_at,
+                disks_json = excluded.disks_json
         """, (
             server_id,
             inventory.get("os_name"),
@@ -282,6 +285,7 @@ def save_server_infrastructure(server_id, inventory):
             inventory.get("total_memory_gb"),
             inventory.get("uptime_seconds"),
             inventory.get("discovered_at"),
+            json.dumps(inventory.get("disks", [])),
         ))
 
         connection.commit()
@@ -299,4 +303,14 @@ def get_server_infrastructure(server_id):
             WHERE server_id = ?
         """, (server_id,)).fetchone()
 
-    return dict(row) if row else None
+    if row is None:
+        return None
+
+    inventory = dict(row)
+
+    try:
+        inventory["disks"] = json.loads(inventory.pop("disks_json", "[]") or "[]")
+    except (TypeError, json.JSONDecodeError):
+        inventory["disks"] = []
+
+    return inventory

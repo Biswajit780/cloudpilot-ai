@@ -218,11 +218,26 @@ def initialize_database():
                 total_memory_gb REAL,
                 uptime_seconds INTEGER,
                 discovered_at TEXT NOT NULL,
+                disks_json TEXT NOT NULL DEFAULT '[]',
                 FOREIGN KEY (server_id)
                     REFERENCES servers(server_id)
                     ON DELETE CASCADE
             )
         """)
+
+        # Migrate existing infrastructure tables to support disk inventory.
+        infrastructure_columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(server_infrastructure)"
+            ).fetchall()
+        }
+
+        if "disks_json" not in infrastructure_columns:
+            connection.execute("""
+                ALTER TABLE server_infrastructure
+                ADD COLUMN disks_json TEXT NOT NULL DEFAULT '[]'
+            """)
 
         connection.commit()
 

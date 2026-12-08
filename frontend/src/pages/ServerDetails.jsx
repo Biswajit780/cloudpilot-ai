@@ -368,6 +368,88 @@ function ServerDetails({ serverId, onBack }) {
               ))}
             </div>
 
+            <div className="mt-6 border-t border-slate-800 pt-5">
+              <div className="mb-4">
+                <h4 className="text-sm font-semibold text-white">
+                  Disk Inventory
+                </h4>
+                <p className="mt-1 text-xs text-slate-500">
+                  Mounted storage devices and capacity utilization
+                </p>
+              </div>
+
+              {(infrastructure.disks || []).length > 0 ? (
+                <div className="overflow-x-auto rounded-lg border border-slate-800">
+                  <table className="w-full min-w-[760px] text-left text-xs">
+                    <thead className="bg-slate-900/70 text-slate-400">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Mount Point</th>
+                        <th className="px-4 py-3 font-medium">Device</th>
+                        <th className="px-4 py-3 font-medium">Filesystem</th>
+                        <th className="px-4 py-3 font-medium">Total</th>
+                        <th className="px-4 py-3 font-medium">Used</th>
+                        <th className="px-4 py-3 font-medium">Free</th>
+                        <th className="px-4 py-3 font-medium">Usage</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {infrastructure.disks.map((disk) => {
+                        const usage = Math.min(
+                          100,
+                          Math.max(0, Number(disk.usage_percent) || 0),
+                        )
+
+                        return (
+                          <tr
+                            key={`${disk.device}-${disk.mountpoint}`}
+                            className="text-slate-300"
+                          >
+                            <td className="px-4 py-3 font-medium text-white">
+                              {disk.mountpoint || '—'}
+                            </td>
+                            <td className="px-4 py-3">{disk.device || '—'}</td>
+                            <td className="px-4 py-3 uppercase">
+                              {disk.filesystem || '—'}
+                            </td>
+                            <td className="px-4 py-3">
+                              {disk.total_gb ?? '—'} GB
+                            </td>
+                            <td className="px-4 py-3">
+                              {disk.used_gb ?? '—'} GB
+                            </td>
+                            <td className="px-4 py-3">
+                              {disk.free_gb ?? '—'} GB
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex items-center gap-2">
+                                <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-800">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      usage >= 90
+                                        ? 'bg-red-500'
+                                        : usage >= 75
+                                          ? 'bg-amber-400'
+                                          : 'bg-emerald-400'
+                                    }`}
+                                    style={{ width: `${usage}%` }}
+                                  />
+                                </div>
+                                <span>{usage.toFixed(1)}%</span>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-sm text-slate-500">
+                  No mounted disk inventory has been reported.
+                </p>
+              )}
+            </div>
+
             <p className="mt-4 text-xs text-slate-500">
               Last discovered: {formatTime(infrastructure.discovered_at)}
             </p>
