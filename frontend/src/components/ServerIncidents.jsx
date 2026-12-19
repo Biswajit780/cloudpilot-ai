@@ -1,3 +1,5 @@
+
+
 import { useCallback, useEffect, useState } from 'react'
 import {
   Activity,
@@ -15,6 +17,7 @@ import {
   getServerIncidentCorrelations,
   acknowledgeServerIncident,
   reopenServerIncident,
+  analyzeServerIncident,
 } from '../services/api'
 
 const severityStyles = {
@@ -55,9 +58,61 @@ function ServerIncidentCard({
   incident,
   onAcknowledge,
   onReopen,
+  onAnalyze,
   actionLoading,
+  analysisLoading,
+  analysisResult,
+  analysisError,
 }) {
   const recovered = incident.status === 'RECOVERED'
+  const networkDiagnosticAssessment =
+    analysisResult?.evidence?.network_diagnostic_assessment
+
+  const diagnosticStatusStyles = {
+    HEALTHY: 'border-green-500/30 bg-green-500/10 text-green-400',
+    UNHEALTHY: 'border-red-500/30 bg-red-500/10 text-red-400',
+    INSUFFICIENT_DATA: 'border-yellow-500/30 bg-yellow-500/10 text-yellow-400',
+  }
+
+  const diagnosticDetails = networkDiagnosticAssessment
+    ? [
+        ['Observed Status', networkDiagnosticAssessment.observed_status],
+        ['Gateway Address', networkDiagnosticAssessment.gateway],
+        ['Threshold', networkDiagnosticAssessment.threshold_value],
+        [
+          'Packet Loss',
+          networkDiagnosticAssessment.diagnostic_type === 'packet_loss'
+            && networkDiagnosticAssessment.latest_value != null
+            ? `${networkDiagnosticAssessment.latest_value}%`
+            : null,
+        ],
+        [
+          'Gateway Latency',
+          networkDiagnosticAssessment.diagnostic_type === 'latency'
+            && networkDiagnosticAssessment.latest_value != null
+            ? `${networkDiagnosticAssessment.latest_value} ms`
+            : null,
+        ],
+        [
+          'DNS Resolution Time',
+          networkDiagnosticAssessment.diagnostic_type === 'dns'
+            && networkDiagnosticAssessment.latest_value != null
+            ? `${networkDiagnosticAssessment.latest_value} ms`
+            : null,
+        ],
+        ['DNS Hostname', networkDiagnosticAssessment.dns_hostname],
+        [
+          'Resolved Addresses',
+          Array.isArray(networkDiagnosticAssessment.dns_resolved_addresses)
+            ? networkDiagnosticAssessment.dns_resolved_addresses.join(', ')
+            : networkDiagnosticAssessment.dns_resolved_addresses,
+        ],
+        ['First Sample', networkDiagnosticAssessment.first_sample_at],
+        ['Latest Sample', networkDiagnosticAssessment.latest_sample_at],
+        ['Incident Samples', networkDiagnosticAssessment.sample_count],
+        ['Context Samples', networkDiagnosticAssessment.context_sample_count],
+      ].filter(([, value]) => value !== null && value !== undefined && value !== '')
+    : []
 
   return (
     <div className="border-b border-slate-800 p-5 last:border-b-0">
@@ -181,32 +236,166 @@ function ServerIncidentCard({
             )}
           </div>
 
+          {analysisError && (
+            <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-400">
+              {analysisError}
+            </div>
+          )}
+
+          {analysisResult && (
+            <div className="space-y-4 rounded-xl border border-purple-500/30 bg-slate-900/70 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="font-bold text-white">
+                  Root Cause Analysis
+                </h5>
+                <span className="rounded-full border border-green-500/30 bg-green-500/10 px-3 py-1 text-xs font-semibold text-green-400">
+                  {analysisResult.root_cause_analysis?.status || 'COMPLETED'}
+                </span>
+              </div>
+
+              <p className="text-xs text-slate-500">
+                Analysis engine: {analysisResult.root_cause_analysis?.model || 'Unknown'}
+              </p>
+
+              {analysisResult.evidence?.network_assessment?.status === 'analyzed' && (
+                <div>
+                  <h6 className="mb-3 text-sm font-semibold text-sky-400">
+                    Network Traffic Evidence
+                  </h6>
+
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {[
+                      ['Interface', analysisResult.evidence.network_assessment.interface],
+                      ['Direction', analysisResult.evidence.network_assessment.direction],
+                      ['Historical Baseline', `${analysisResult.evidence.network_assessment.historical_baseline_mbps} Mbps`],
+                      ['Peak Traffic', `${analysisResult.evidence.network_assessment.peak_incident_mbps} Mbps`],
+                      ['Latest Traffic', `${analysisResult.evidence.network_assessment.incident_current_value_mbps} Mbps`],
+                      ['Threshold', `${analysisResult.evidence.network_assessment.incident_threshold_mbps} Mbps`],
+                      ['Deviation', `${analysisResult.evidence.network_assessment.deviation_multiplier}x`],
+                      ['Deviation %', `${analysisResult.evidence.network_assessment.deviation_percentage}%`],
+                      ['Samples', `${analysisResult.evidence.network_assessment.baseline_samples} baseline / ${analysisResult.evidence.network_assessment.incident_samples} incident`],
+                    ].map(([label, value]) => (
+                      <div key={label} className="rounded-lg bg-slate-800/70 p-3">
+                        <p className="text-xs text-slate-500">{label}</p>
+                        <p className="mt-1 break-words text-sm font-semibold text-slate-200">
+                          {value ?? '—'}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {networkDiagnosticAssessment && (
+                <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h6 className="text-sm font-semibold text-cyan-300">
+                      Network Diagnostic Evidence
+                    </h6>
+
+                    <span
+                      className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                        diagnosticStatusStyles[networkDiagnosticAssessment.status]
+                        || diagnosticStatusStyles.INSUFFICIENT_DATA
+                      }`}
+                    >
+                      {networkDiagnosticAssessment.status}
+                    </span>
+                  </div>
+
+                  <div className="mb-3 flex flex-wrap gap-2 text-xs">
+                    <span className="rounded-md bg-slate-800 px-3 py-2 text-slate-300">
+                      Evidence: {networkDiagnosticAssessment.sample_context || 'UNKNOWN'}
+                    </span>
+                    <span className="rounded-md bg-slate-800 px-3 py-2 text-slate-300">
+                      Type: {networkDiagnosticAssessment.diagnostic_type || 'Network'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {diagnosticDetails.map(([label, value]) => (
+                      <div key={label} className="min-w-0 rounded-lg bg-slate-800/70 p-3">
+                        <p className="text-xs text-slate-500">{label}</p>
+                        <p className="mt-1 break-words text-sm font-semibold text-slate-200">
+                          {value}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {networkDiagnosticAssessment.finding && (
+                    <div className="mt-3 rounded-lg bg-slate-800/70 p-3">
+                      <p className="text-xs font-semibold text-slate-300">
+                        Diagnostic Finding
+                      </p>
+                      <p className="mt-1 text-sm text-slate-400">
+                        {networkDiagnosticAssessment.finding}
+                      </p>
+                    </div>
+                  )}
+
+                  {networkDiagnosticAssessment.evidence_limitations?.length > 0 && (
+                    <div className="mt-3 rounded-lg border border-yellow-500/20 bg-yellow-500/5 p-3">
+                      <p className="mb-2 text-xs font-semibold text-yellow-300">
+                        Evidence Limitations
+                      </p>
+                      {networkDiagnosticAssessment.evidence_limitations.map((limitation, index) => (
+                        <p key={index} className="text-xs leading-5 text-yellow-200/80">
+                          • {limitation}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <h6 className="mb-2 text-sm font-semibold text-sky-400">
+                  Analysis Report
+                </h6>
+                <pre className="whitespace-pre-wrap break-words rounded-lg bg-slate-950/70 p-4 font-sans text-xs leading-6 text-slate-300">
+                  {analysisResult.root_cause_analysis?.analysis || 'No analysis report returned.'}
+                </pre>
+              </div>
+            </div>
+          )}
+
           <p className="break-all text-xs text-slate-600">
             Incident ID: {incident.incident_id}
           </p>
         </div>
 
-        {!recovered && (
+        <div className="flex flex-wrap gap-2">
           <button
-            onClick={() =>
-              incident.acknowledged
-                ? onReopen(incident.incident_id)
-                : onAcknowledge(incident.incident_id)
-            }
-            disabled={actionLoading}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-              incident.acknowledged
-                ? 'border border-orange-500/30 bg-orange-500/10 text-orange-400 hover:bg-orange-500/20'
-                : 'border border-green-500/30 bg-green-500/10 text-green-400 hover:bg-green-500/20'
-            }`}
+            onClick={() => onAnalyze(incident.incident_id)}
+            disabled={analysisLoading}
+            className="rounded-lg border border-purple-500/30 bg-purple-500/10 px-4 py-2 text-xs font-semibold text-purple-400 transition hover:bg-purple-500/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {actionLoading
-              ? 'Processing...'
-              : incident.acknowledged
-                ? 'Reopen'
-                : 'Acknowledge'}
+            {analysisLoading ? 'Analyzing...' : 'Analyze Incident'}
           </button>
-        )}
+
+          {!recovered && (
+            <button
+              onClick={() =>
+                incident.acknowledged
+                  ? onReopen(incident.incident_id)
+                  : onAcknowledge(incident.incident_id)
+              }
+              disabled={actionLoading}
+              className={`rounded-lg px-4 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                incident.acknowledged
+                  ? 'border border-orange-500/30 bg-orange-500/10 text-orange-400 hover:bg-orange-500/20'
+                  : 'border border-green-500/30 bg-green-500/10 text-green-400 hover:bg-green-500/20'
+              }`}
+            >
+              {actionLoading
+                ? 'Processing...'
+                : incident.acknowledged
+                  ? 'Reopen'
+                  : 'Acknowledge'}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -221,6 +410,9 @@ function ServerIncidents() {
   const [error, setError] = useState('')
   const [lastUpdated, setLastUpdated] = useState(null)
   const [actionLoadingId, setActionLoadingId] = useState(null)
+  const [analysisByIncident, setAnalysisByIncident] = useState({})
+  const [analysisLoadingId, setAnalysisLoadingId] = useState(null)
+  const [analysisError, setAnalysisError] = useState('')
 
   const [filters, setFilters] = useState({
     severity: 'ALL',
@@ -263,6 +455,24 @@ function ServerIncidents() {
       setRefreshing(false)
     }
   }, [])
+
+  const handleAnalyzeIncident = async (incidentId) => {
+    setAnalysisLoadingId(incidentId)
+    setAnalysisError('')
+
+    try {
+      const result = await analyzeServerIncident(incidentId)
+
+      setAnalysisByIncident((current) => ({
+        ...current,
+        [incidentId]: result,
+      }))
+    } catch (err) {
+      setAnalysisError(err.message || 'Failed to analyze incident')
+    } finally {
+      setAnalysisLoadingId(null)
+    }
+  }
 
   const handleAcknowledge = async (incidentId) => {
     const acknowledgedBy = window.prompt('Enter the engineer name:')
@@ -470,6 +680,59 @@ function ServerIncidents() {
           </div>
         )}
 
+        {correlationData?.network_summary && (
+          <div className="mb-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h5 className="font-semibold text-cyan-300">
+                Network Correlation Summary
+              </h5>
+              <span className="rounded-full bg-cyan-500/10 px-3 py-1 text-xs font-bold text-cyan-300">
+                Network Analysis
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="rounded-lg bg-slate-900/70 p-3">
+                <p className="text-xs text-slate-500">Network Correlations</p>
+                <p className="mt-1 text-2xl font-bold text-white">
+                  {correlationData.network_summary.total_network_correlations ?? 0}
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-slate-900/70 p-3">
+                <p className="text-xs text-slate-500">Affected Servers</p>
+                <p className="mt-1 text-2xl font-bold text-white">
+                  {correlationData.network_summary.affected_server_count ?? 0}
+                </p>
+              </div>
+
+              <div className="col-span-2 rounded-lg bg-slate-900/70 p-3 sm:col-span-1">
+                <p className="text-xs text-slate-500">Detected Rules</p>
+                <p className="mt-2 text-sm font-semibold text-cyan-300">
+                  {correlationData.network_summary.rules_detected?.length ?? 0}
+                </p>
+              </div>
+            </div>
+
+            {correlationData.network_summary.rules_detected?.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {correlationData.network_summary.rules_detected.map((rule) => (
+                  <span
+                    key={rule}
+                    className="rounded-full border border-cyan-500/20 bg-cyan-500/10 px-3 py-1 text-xs text-cyan-200"
+                  >
+                    {rule.replaceAll('_', ' ')}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <p className="mt-3 text-xs text-slate-400">
+              {correlationData.network_summary.notice}
+            </p>
+          </div>
+        )}
+
         {correlationData?.correlations?.length > 0 ? (
           <div className="space-y-3">
             {correlationData.correlations.map((correlation) => (
@@ -531,6 +794,53 @@ function ServerIncidents() {
                     {correlation.evidence}
                   </p>
                 </div>
+
+                {correlation.category === 'NETWORK' && (
+                  <div className="mt-3 rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3">
+                    <p className="mb-2 text-xs font-semibold text-cyan-300">
+                      Network Telemetry Evidence
+                    </p>
+
+                    {(correlation.network_evidence || []).map((item) => (
+                      <div
+                        key={item.incident_id}
+                        className="mb-2 rounded-lg bg-slate-900/70 p-3 last:mb-0"
+                      >
+                        <p className="text-sm font-medium text-white">
+                          {item.component}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          Severity: {item.severity || 'Unknown'}
+                          {' · '}Current: {item.current_value ?? '—'}
+                          {' · '}Threshold: {item.threshold_value ?? '—'}
+                        </p>
+
+                        {item.traffic_sample && (
+                          <p className="mt-2 text-xs text-cyan-200">
+                            {item.traffic_sample.direction} on{' '}
+                            {item.traffic_sample.interface}: {' '}
+                            {item.traffic_sample.observed_mbps} Mbps
+                          </p>
+                        )}
+
+                        {item.diagnostic_sample && (
+                          <p className="mt-1 text-xs text-slate-400">
+                            Gateway: {item.diagnostic_sample.gateway_status || 'Unknown'}
+                            {' · '}DNS: {item.diagnostic_sample.dns_status || 'Unknown'}
+                            {' · '}Packet loss: {item.diagnostic_sample.gateway_packet_loss_percent ?? '—'}%
+                            {' · '}Latency: {item.diagnostic_sample.gateway_latency_ms ?? '—'} ms
+                          </p>
+                        )}
+                      </div>
+                    ))}
+
+                    {correlation.investigation_summary && (
+                      <p className="mt-2 text-xs text-cyan-200">
+                        {correlation.investigation_summary}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-3 flex items-start gap-2 text-xs text-yellow-400">
                   <AlertTriangle size={14} className="mt-0.5 shrink-0" />
@@ -651,7 +961,15 @@ function ServerIncidents() {
             incident={incident}
             onAcknowledge={handleAcknowledge}
             onReopen={handleReopen}
+            onAnalyze={handleAnalyzeIncident}
             actionLoading={actionLoadingId === incident.incident_id}
+            analysisLoading={analysisLoadingId === incident.incident_id}
+            analysisResult={analysisByIncident[incident.incident_id]}
+            analysisError={
+              analysisError && analysisLoadingId === null
+                ? analysisError
+                : ''
+            }
           />
         ))
       ) : (

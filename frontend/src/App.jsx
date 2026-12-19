@@ -11,6 +11,7 @@ const LiveLogs = lazy(() => import('./components/logs/LiveLogs'))
 const Servers = lazy(() => import('./pages/Servers'))
 const Forecasting = lazy(() => import('./pages/Forecasting'))
 const ServerDetails = lazy(() => import('./pages/ServerDetails'))
+const NetworkPage = lazy(() => import('./pages/Network'))
 
 function ComingSoon({ title }) {
   return (
@@ -75,6 +76,7 @@ function App() {
     if (activePage === 'Dashboard') return <Dashboard />
     if (activePage === 'Incidents') return <Incidents />
     if (activePage === 'Logs') return <LiveLogs />
+    if (activePage === 'Network') return <NetworkPage />
 
     return <ComingSoon title={activePage} />
   }

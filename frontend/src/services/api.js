@@ -90,6 +90,18 @@ export function getServerInfrastructure(serverId) {
   )
 }
 
+export function getServerNetworkTraffic(serverId, limit = 100) {
+  return requestJSON(
+    `/servers/${encodeURIComponent(serverId)}/network-traffic?limit=${limit}`,
+  )
+}
+
+export function getServerNetworkDiagnostics(serverId, limit = 100) {
+  return requestJSON(
+    `/servers/${encodeURIComponent(serverId)}/network-diagnostics?limit=${limit}`,
+  )
+}
+
 export function getServerPrediction(serverId) {
   return requestJSON(
     `/servers/${encodeURIComponent(serverId)}/prediction`,
@@ -98,6 +110,15 @@ export function getServerPrediction(serverId) {
 
 export function getServerIncidents() {
   return requestJSON('/server-incidents')
+}
+
+export function analyzeServerIncident(incidentId) {
+  return requestJSON(
+    `/server-incidents/${encodeURIComponent(incidentId)}/analyze`,
+    {
+      method: 'POST',
+    },
+  )
 }
 
 export async function getServerIncidentCorrelations() {

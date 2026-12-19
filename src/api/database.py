@@ -87,6 +87,55 @@ def initialize_database():
             ON server_metrics(server_id, timestamp)
         """)
 
+        # Historical gateway and DNS network diagnostics
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS server_network_diagnostics (
+                diagnostic_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                server_id TEXT NOT NULL,
+                checked_at TEXT NOT NULL,
+                gateway TEXT,
+                gateway_status TEXT,
+                gateway_latency_ms REAL,
+                gateway_packet_loss_percent REAL,
+                dns_status TEXT,
+                dns_hostname TEXT,
+                dns_resolution_time_ms REAL,
+                dns_resolved_addresses_json TEXT NOT NULL DEFAULT '[]',
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_network_diagnostics_server_time
+            ON server_network_diagnostics(server_id, checked_at)
+        """)
+
+        # Per-interface network traffic history and calculated throughput
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS server_network_traffic (
+                traffic_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                server_id TEXT NOT NULL,
+                interface_name TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                bytes_received INTEGER NOT NULL DEFAULT 0,
+                bytes_sent INTEGER NOT NULL DEFAULT 0,
+                packets_received INTEGER NOT NULL DEFAULT 0,
+                packets_sent INTEGER NOT NULL DEFAULT 0,
+                download_mbps REAL NOT NULL DEFAULT 0,
+                upload_mbps REAL NOT NULL DEFAULT 0,
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_network_traffic_server_interface_time
+            ON server_network_traffic(server_id, interface_name, timestamp)
+        """)
+
                 # Server-specific incident history and acknowledgment
         connection.execute("""
             CREATE TABLE IF NOT EXISTS server_incidents (
@@ -219,6 +268,7 @@ def initialize_database():
                 uptime_seconds INTEGER,
                 discovered_at TEXT NOT NULL,
                 disks_json TEXT NOT NULL DEFAULT '[]',
+                network_interfaces_json TEXT NOT NULL DEFAULT '[]',
                 FOREIGN KEY (server_id)
                     REFERENCES servers(server_id)
                     ON DELETE CASCADE
@@ -237,6 +287,12 @@ def initialize_database():
             connection.execute("""
                 ALTER TABLE server_infrastructure
                 ADD COLUMN disks_json TEXT NOT NULL DEFAULT '[]'
+            """)
+
+        if "network_interfaces_json" not in infrastructure_columns:
+            connection.execute("""
+                ALTER TABLE server_infrastructure
+                ADD COLUMN network_interfaces_json TEXT NOT NULL DEFAULT '[]'
             """)
 
         connection.commit()

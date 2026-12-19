@@ -5,6 +5,18 @@ from src.api.server_manager import refresh_server_statuses
 from datetime import datetime, timezone
 
 
+
+
+NETWORK_SPIKE_CONFIG = {
+    "baseline_samples": 20,
+    "minimum_samples": 5,
+    "warning_multiplier": 3.0,
+    "critical_multiplier": 5.0,
+    "confirmation_samples": 2,
+    "recovery_samples": 3,
+    "minimum_baseline_mbps": 0.01,
+}
+
 METRIC_THRESHOLDS = {
     "CPU": {
         "field": "cpu_usage",
@@ -556,6 +568,516 @@ def sync_server_availability_incidents():
                     "server_id": server_id,
                     "component": "Availability",
                     "action": "RECOVERED",
+                })
+
+        connection.commit()
+
+    return results
+
+def evaluate_network_spikes(server_id, timestamp):
+    """Detect sustained per-interface traffic spikes against historical baselines."""
+
+    config = NETWORK_SPIKE_CONFIG
+    results = []
+
+    with get_connection() as connection:
+        interfaces = connection.execute("""
+            SELECT DISTINCT interface_name
+            FROM server_network_traffic
+            WHERE server_id = ?
+              AND interface_name != 'lo'
+        """, (server_id,)).fetchall()
+
+        for interface in interfaces:
+            interface_name = interface["interface_name"]
+
+            for direction, field in (
+                ("DOWNLOAD", "download_mbps"),
+                ("UPLOAD", "upload_mbps"),
+            ):
+                component = f"Network {direction} - {interface_name}"
+
+                # Exclude recent confirmation samples from the baseline.
+                baseline_rows = connection.execute(f"""
+                    SELECT {field}
+                    FROM server_network_traffic
+                    WHERE server_id = ?
+                      AND interface_name = ?
+                      AND timestamp < ?
+                    ORDER BY traffic_id DESC
+                    LIMIT ? OFFSET ?
+                """, (
+                    server_id,
+                    interface_name,
+                    timestamp,
+                    config["baseline_samples"],
+                    config["confirmation_samples"],
+                )).fetchall()
+
+                baseline_values = [
+                    max(0.0, float(row[field] or 0))
+                    for row in baseline_rows
+                ]
+
+                if len(baseline_values) < config["minimum_samples"]:
+                    continue
+
+                baseline = sum(baseline_values) / len(baseline_values)
+
+                threshold_base = max(
+                    baseline,
+                    config["minimum_baseline_mbps"],
+                )
+
+                warning = threshold_base * config["warning_multiplier"]
+                critical = threshold_base * config["critical_multiplier"]
+
+                recent_rows = connection.execute(f"""
+                    SELECT {field}
+                    FROM server_network_traffic
+                    WHERE server_id = ?
+                      AND interface_name = ?
+                      AND timestamp <= ?
+                    ORDER BY traffic_id DESC
+                    LIMIT ?
+                """, (
+                    server_id,
+                    interface_name,
+                    timestamp,
+                    max(
+                        config["confirmation_samples"],
+                        config["recovery_samples"],
+                    ),
+                )).fetchall()
+
+                recent_values = [
+                    max(0.0, float(row[field] or 0))
+                    for row in recent_rows
+                ]
+
+                active = connection.execute("""
+                    SELECT *
+                    FROM server_incidents
+                    WHERE server_id = ?
+                      AND component = ?
+                      AND status = 'ACTIVE'
+                """, (server_id, component)).fetchone()
+
+                if active:
+                    incident_id = active["incident_id"]
+
+                    healthy = (
+                        len(recent_values) >= config["recovery_samples"]
+                        and all(
+                            value < warning
+                            for value in recent_values[:config["recovery_samples"]]
+                        )
+                    )
+
+                    if healthy:
+                        connection.execute("""
+                            UPDATE server_incidents
+                            SET status = 'RECOVERED',
+                                resolved_at = ?,
+                                last_observed = ?,
+                                current_value = ?,
+                                message = ?
+                            WHERE incident_id = ?
+                        """, (
+                            timestamp,
+                            timestamp,
+                            recent_values[0],
+                            f"{component} traffic returned to normal.",
+                            incident_id,
+                        ))
+
+                        record_incident_event(
+                            connection,
+                            incident_id,
+                            "RECOVERED",
+                            f"{component} traffic returned to normal.",
+                            created_at=timestamp,
+                        )
+
+                        results.append({
+                            "incident_id": incident_id,
+                            "component": component,
+                            "action": "RECOVERED",
+                        })
+
+                    elif recent_values and recent_values[0] >= warning:
+                        value = recent_values[0]
+                        severity = (
+                            "CRITICAL" if value >= critical else "HIGH"
+                        )
+
+                        message = (
+                            f"{component} traffic is {value:.4f} Mbps; "
+                            f"baseline {baseline:.4f} Mbps."
+                        )
+
+                        connection.execute("""
+                            UPDATE server_incidents
+                            SET severity = ?,
+                                message = ?,
+                                current_value = ?,
+                                threshold_value = ?,
+                                last_observed = ?,
+                                event_count = event_count + 1
+                            WHERE incident_id = ?
+                        """, (
+                            severity,
+                            message,
+                            value,
+                            critical if severity == "CRITICAL" else warning,
+                            timestamp,
+                            incident_id,
+                        ))
+
+                        record_incident_event(
+                            connection,
+                            incident_id,
+                            "UPDATED",
+                            message,
+                            created_at=timestamp,
+                        )
+
+                else:
+                    confirmed = (
+                        len(recent_values) >= config["confirmation_samples"]
+                        and all(
+                            value >= warning
+                            for value in recent_values[:config["confirmation_samples"]]
+                        )
+                    )
+
+                    if not confirmed:
+                        continue
+
+                    value = recent_values[0]
+                    severity = (
+                        "CRITICAL" if value >= critical else "HIGH"
+                    )
+                    threshold = (
+                        critical if severity == "CRITICAL" else warning
+                    )
+
+                    incident_id = str(uuid.uuid4())
+
+                    message = (
+                        f"{component} traffic spike detected: "
+                        f"{value:.4f} Mbps versus baseline "
+                        f"{baseline:.4f} Mbps. "
+                        f"Threshold: {threshold:.4f} Mbps."
+                    )
+
+                    connection.execute("""
+                        INSERT INTO server_incidents (
+                            incident_id,
+                            server_id,
+                            component,
+                            severity,
+                            status,
+                            message,
+                            current_value,
+                            threshold_value,
+                            first_observed,
+                            last_observed,
+                            event_count
+                        )
+                        VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)
+                    """, (
+                        incident_id,
+                        server_id,
+                        component,
+                        severity,
+                        message,
+                        value,
+                        threshold,
+                        timestamp,
+                        timestamp,
+                        config["confirmation_samples"],
+                    ))
+
+                    record_incident_event(
+                        connection,
+                        incident_id,
+                        "CREATED",
+                        message,
+                        created_at=timestamp,
+                    )
+
+                    results.append({
+                        "incident_id": incident_id,
+                        "component": component,
+                        "severity": severity,
+                        "action": "CREATED",
+                    })
+
+        connection.commit()
+
+    return results
+
+
+def evaluate_network_health(server_id, checked_at):
+    """
+    Detect gateway, packet-loss, latency and DNS incidents.
+
+    Requires two consecutive unhealthy diagnostic samples to create
+    an incident and three consecutive healthy samples to recover it.
+    """
+
+    components = (
+        "Network Gateway",
+        "Network Packet Loss",
+        "Network Latency",
+        "Network DNS",
+    )
+
+    results = []
+
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT diagnostic.*
+            FROM server_network_diagnostics AS diagnostic
+            JOIN (
+                SELECT MAX(diagnostic_id) AS diagnostic_id
+                FROM server_network_diagnostics
+                WHERE server_id = ?
+                  AND checked_at <= ?
+                GROUP BY checked_at
+                ORDER BY MAX(diagnostic_id) DESC
+                LIMIT 3
+            ) AS latest
+            ON diagnostic.diagnostic_id = latest.diagnostic_id
+            ORDER BY diagnostic.diagnostic_id DESC
+        """, (server_id, checked_at)).fetchall()
+
+        if not rows:
+            return results
+
+        records = [dict(row) for row in rows]
+
+        def evaluate(record, component):
+            if component == "Network Gateway":
+                status = record["gateway_status"]
+
+                if status == "UNREACHABLE":
+                    return ("UNHEALTHY", "CRITICAL", 1.0, 1.0,
+                            "Default gateway is unreachable.")
+
+                if status == "HEALTHY":
+                    return ("HEALTHY", None, 0.0, 1.0, None)
+
+            elif component == "Network Packet Loss":
+                value = record["gateway_packet_loss_percent"]
+
+                if value is None:
+                    return None
+
+                value = float(value)
+
+                if value >= 50:
+                    return ("UNHEALTHY", "CRITICAL", value, 50.0,
+                            f"Gateway packet loss is {value:.1f}%.")
+
+                if value >= 20:
+                    return ("UNHEALTHY", "HIGH", value, 20.0,
+                            f"Gateway packet loss is {value:.1f}%.")
+
+                return ("HEALTHY", None, value, 20.0, None)
+
+            elif component == "Network Latency":
+                value = record["gateway_latency_ms"]
+
+                if value is None:
+                    return None
+
+                value = float(value)
+
+                if value >= 250:
+                    return ("UNHEALTHY", "HIGH", value, 250.0,
+                            f"Gateway latency is {value:.2f} ms.")
+
+                if value >= 100:
+                    return ("UNHEALTHY", "MEDIUM", value, 100.0,
+                            f"Gateway latency is {value:.2f} ms.")
+
+                return ("HEALTHY", None, value, 100.0, None)
+
+            elif component == "Network DNS":
+                status = record["dns_status"]
+
+                if status == "FAILED":
+                    return ("UNHEALTHY", "HIGH", 1.0, 1.0,
+                            "DNS resolution failed.")
+
+                if status == "HEALTHY":
+                    return ("HEALTHY", None, 0.0, 1.0, None)
+
+            return None
+
+        for component in components:
+            observations = [
+                evaluate(record, component)
+                for record in records
+            ]
+
+            active = connection.execute("""
+                SELECT *
+                FROM server_incidents
+                WHERE server_id = ?
+                  AND component = ?
+                  AND status = 'ACTIVE'
+            """, (server_id, component)).fetchone()
+
+            latest = observations[0]
+
+            if latest is None:
+                continue
+
+            if active:
+                healthy = (
+                    len(observations) >= 3
+                    and all(
+                        observation is not None
+                        and observation[0] == "HEALTHY"
+                        for observation in observations[:3]
+                    )
+                )
+
+                if healthy:
+                    incident_id = active["incident_id"]
+                    message = f"{component} has recovered."
+
+                    connection.execute("""
+                        UPDATE server_incidents
+                        SET status = 'RECOVERED',
+                            current_value = ?,
+                            last_observed = ?,
+                            resolved_at = ?,
+                            message = ?
+                        WHERE incident_id = ?
+                    """, (
+                        latest[2],
+                        checked_at,
+                        checked_at,
+                        message,
+                        incident_id,
+                    ))
+
+                    record_incident_event(
+                        connection,
+                        incident_id,
+                        "RECOVERED",
+                        message,
+                        created_at=checked_at,
+                    )
+
+                    results.append({
+                        "incident_id": incident_id,
+                        "component": component,
+                        "action": "RECOVERED",
+                    })
+
+                elif latest[0] == "UNHEALTHY":
+                    severity = latest[1]
+                    value = latest[2]
+                    threshold = latest[3]
+                    message = latest[4]
+
+                    connection.execute("""
+                        UPDATE server_incidents
+                        SET severity = ?,
+                            current_value = ?,
+                            threshold_value = ?,
+                            last_observed = ?,
+                            message = ?,
+                            event_count = event_count + 1
+                        WHERE incident_id = ?
+                    """, (
+                        severity,
+                        value,
+                        threshold,
+                        checked_at,
+                        message,
+                        active["incident_id"],
+                    ))
+
+                    record_incident_event(
+                        connection,
+                        active["incident_id"],
+                        "UPDATED",
+                        message,
+                        created_at=checked_at,
+                    )
+
+                    results.append({
+                        "incident_id": active["incident_id"],
+                        "component": component,
+                        "severity": severity,
+                        "action": "UPDATED",
+                    })
+
+            else:
+                confirmed = (
+                    len(observations) >= 2
+                    and all(
+                        observation is not None
+                        and observation[0] == "UNHEALTHY"
+                        for observation in observations[:2]
+                    )
+                )
+
+                if not confirmed:
+                    continue
+
+                severity = latest[1]
+                value = latest[2]
+                threshold = latest[3]
+                message = latest[4]
+                incident_id = str(uuid.uuid4())
+
+                connection.execute("""
+                    INSERT INTO server_incidents (
+                        incident_id,
+                        server_id,
+                        component,
+                        severity,
+                        status,
+                        message,
+                        current_value,
+                        threshold_value,
+                        first_observed,
+                        last_observed,
+                        event_count
+                    )
+                    VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, 2)
+                """, (
+                    incident_id,
+                    server_id,
+                    component,
+                    severity,
+                    message,
+                    value,
+                    threshold,
+                    records[1]["checked_at"],
+                    checked_at,
+                ))
+
+                record_incident_event(
+                    connection,
+                    incident_id,
+                    "CREATED",
+                    message,
+                    created_at=checked_at,
+                )
+
+                results.append({
+                    "incident_id": incident_id,
+                    "component": component,
+                    "severity": severity,
+                    "action": "CREATED",
                 })
 
         connection.commit()

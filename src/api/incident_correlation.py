@@ -1,3 +1,4 @@
+from src.api.network_incident_correlation import correlate_network_incidents
 from datetime import datetime, timezone
 
 
@@ -200,6 +201,13 @@ def correlate_incidents(incidents):
                     "MEDIUM",
                 )
 
+    network_result = correlate_network_incidents(
+        valid_incidents,
+        window_minutes=CORRELATION_WINDOW_MINUTES,
+    )
+
+    correlations.extend(network_result["correlations"])
+
     correlations.sort(
         key=lambda item: (
             item["time_difference_seconds"],
@@ -211,6 +219,11 @@ def correlate_incidents(incidents):
         "total_correlations": len(correlations),
         "window_minutes": CORRELATION_WINDOW_MINUTES,
         "correlations": correlations,
+        "network_summary": {
+            key: value
+            for key, value in network_result.items()
+            if key != "correlations"
+        },
         "notice": (
             "Correlations are rule-based observations. "
             "They do not establish root cause or prove causation."

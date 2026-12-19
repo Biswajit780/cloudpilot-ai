@@ -18,6 +18,8 @@ import {
   getServerIncidents,
   getServerPrediction,
   getServerInfrastructure,
+  getServerNetworkTraffic,
+  getServerNetworkDiagnostics,
 } from '../services/api'
 
 import ChartCard from '../components/charts/ChartCard'
@@ -43,6 +45,39 @@ function formatDuration(seconds) {
   if (value < 86400) return `${Math.floor(value / 3600)}h`
 
   return `${Math.floor(value / 86400)}d`
+}
+
+
+function formatLatency(value) {
+  const number = Number(value)
+  return value === null || value === undefined || !Number.isFinite(number)
+    ? '—'
+    : `${number.toFixed(2)} ms`
+}
+
+function diagnosticStatusColor(status) {
+  if (status === 'HEALTHY') return 'text-emerald-400'
+  if (status === 'DEGRADED') return 'text-amber-400'
+  if (status === 'FAILED' || status === 'UNREACHABLE') return 'text-red-400'
+  return 'text-slate-400'
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes)
+
+  if (!Number.isFinite(value) || value < 0) return '—'
+  if (value < 1024) return `${value} B`
+
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let size = value
+  let unitIndex = -1
+
+  while (size >= 1024 && unitIndex < units.length - 1) {
+    size /= 1024
+    unitIndex += 1
+  }
+
+  return `${size.toFixed(2)} ${units[unitIndex]}`
 }
 
 function StatCard({ label, value, icon: Icon, color }) {
@@ -135,6 +170,8 @@ function ServerDetails({ serverId, onBack }) {
   const [incidents, setIncidents] = useState([])
   const [prediction, setPrediction] = useState(null)
   const [infrastructure, setInfrastructure] = useState(null)
+  const [networkTraffic, setNetworkTraffic] = useState([])
+  const [networkDiagnostics, setNetworkDiagnostics] = useState([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
@@ -166,6 +203,22 @@ function ServerDetails({ serverId, onBack }) {
         setInfrastructure(inventoryData.infrastructure || null)
       } catch {
         setInfrastructure(null)
+      }
+
+      // Network traffic history is optional and must not block monitoring.
+      try {
+        const trafficData = await getServerNetworkTraffic(serverId, 100)
+        setNetworkTraffic(trafficData.traffic || [])
+      } catch {
+        setNetworkTraffic([])
+      }
+
+      // Network health diagnostics are also optional.
+      try {
+        const diagnosticsData = await getServerNetworkDiagnostics(serverId, 100)
+        setNetworkDiagnostics(diagnosticsData.diagnostics || [])
+      } catch {
+        setNetworkDiagnostics([])
       }
 
       setMetrics(
@@ -450,6 +503,112 @@ function ServerDetails({ serverId, onBack }) {
               )}
             </div>
 
+            <div className="mt-6 border-t border-slate-800 pt-5">
+              <div className="mb-4">
+                <h4 className="text-sm font-semibold text-white">
+                  Network Interface Inventory
+                </h4>
+                <p className="mt-1 text-xs text-slate-500">
+                  Interface addresses, link status and traffic statistics
+                </p>
+              </div>
+
+              {(infrastructure.network_interfaces || []).length > 0 ? (
+                <div className="space-y-4">
+                  {infrastructure.network_interfaces.map((network) => (
+                    <article
+                      key={network.name}
+                      className="overflow-hidden rounded-lg border border-slate-800 bg-slate-950/40"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <Wifi size={17} className="text-cyan-400" />
+                          <span className="font-semibold text-white">
+                            {network.name}
+                          </span>
+                          <span className="text-xs text-slate-500">
+                            {network.mac_address || 'MAC unavailable'}
+                          </span>
+                        </div>
+                        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                          network.is_up
+                            ? 'bg-emerald-500/10 text-emerald-400'
+                            : 'bg-red-500/10 text-red-400'
+                        }`}>
+                          {network.is_up ? 'UP' : 'DOWN'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 xl:grid-cols-4">
+                        <div>
+                          <p className="text-xs text-slate-500">IPv4 Addresses</p>
+                          <div className="mt-2 space-y-1 text-sm text-slate-200">
+                            {(network.ipv4_addresses || []).length > 0
+                              ? network.ipv4_addresses.map((ip) => (
+                                <p key={ip.address} className="break-all">
+                                  {ip.address}
+                                </p>
+                              ))
+                              : '—'}
+                          </div>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-slate-500">IPv6 Addresses</p>
+                          <div className="mt-2 space-y-1 text-xs text-slate-300">
+                            {(network.ipv6_addresses || []).length > 0
+                              ? network.ipv6_addresses.map((ip) => (
+                                <p key={ip.address} className="break-all">
+                                  {ip.address}
+                                </p>
+                              ))
+                              : '—'}
+                          </div>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-slate-500">Link Details</p>
+                          <p className="mt-2 text-sm text-slate-200">
+                            Speed: {Number(network.speed_mbps) > 0
+                              ? `${network.speed_mbps} Mbps`
+                              : 'Unknown'}
+                          </p>
+                          <p className="mt-1 text-sm text-slate-200">
+                            Duplex: {network.duplex || 'Unknown'}
+                          </p>
+                          <p className="mt-1 text-sm text-slate-200">
+                            MTU: {network.mtu || '—'}
+                          </p>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-slate-500">Traffic</p>
+                          <p className="mt-2 text-sm text-slate-200">
+                            RX: {formatBytes(network.bytes_received)}
+                          </p>
+                          <p className="mt-1 text-sm text-slate-200">
+                            TX: {formatBytes(network.bytes_sent)}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            Packets RX/TX: {network.packets_received ?? 0} / {network.packets_sent ?? 0}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-x-6 gap-y-2 border-t border-slate-800 px-4 py-3 text-xs text-slate-400">
+                        <span>Errors RX/TX: {network.errors_in ?? 0} / {network.errors_out ?? 0}</span>
+                        <span>Drops RX/TX: {network.drops_in ?? 0} / {network.drops_out ?? 0}</span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-sm text-slate-500">
+                  No network interface inventory has been reported.
+                </p>
+              )}
+            </div>
+
             <p className="mt-4 text-xs text-slate-500">
               Last discovered: {formatTime(infrastructure.discovered_at)}
             </p>
@@ -534,6 +693,205 @@ function ServerDetails({ serverId, onBack }) {
             color="#f59e0b"
           />
         </div>
+      </section>
+
+      <section>
+        <div className="mb-4">
+          <h3 className="text-lg font-semibold text-white">
+            Network Traffic Monitoring
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Per-interface download and upload rates in Mbps
+          </p>
+        </div>
+
+        {networkTraffic.length === 0 ? (
+          <div className="cp-card p-6 text-center text-sm text-slate-500">
+            Collecting network traffic history...
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {[...new Set(
+              networkTraffic.map((record) => record.interface_name),
+            )].map((interfaceName) => {
+              const interfaceRecords = networkTraffic.filter(
+                (record) => record.interface_name === interfaceName,
+              )
+
+              const downloadData = interfaceRecords.map((record) => ({
+                timestamp: record.timestamp,
+                value: Number(record.download_mbps) || 0,
+              }))
+
+              const uploadData = interfaceRecords.map((record) => ({
+                timestamp: record.timestamp,
+                value: Number(record.upload_mbps) || 0,
+              }))
+
+              return (
+                <div key={interfaceName}>
+                  <h4 className="mb-3 text-sm font-semibold text-cyan-400">
+                    Interface: {interfaceName}
+                  </h4>
+
+                  <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+                    <ChartCard
+                      title={`${interfaceName} Download`}
+                      subtitle="Inbound traffic rate (Mbps)"
+                      data={downloadData}
+                      color="#22d3ee"
+                    />
+
+                    <ChartCard
+                      title={`${interfaceName} Upload`}
+                      subtitle="Outbound traffic rate (Mbps)"
+                      data={uploadData}
+                      color="#a78bfa"
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <div className="mb-4">
+          <h3 className="text-lg font-semibold text-white">
+            Network Health Diagnostics
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Gateway connectivity, packet loss and DNS resolution checks
+          </p>
+        </div>
+
+        {networkDiagnostics.length === 0 ? (
+          <div className="cp-card p-6 text-center text-sm text-slate-500">
+            Waiting for network health diagnostics...
+          </div>
+        ) : (() => {
+          const latest = networkDiagnostics[networkDiagnostics.length - 1]
+          const gatewayStatus = latest.gateway_status || 'UNKNOWN'
+          const dnsStatus = latest.dns_status || 'UNKNOWN'
+
+          const gatewayLatencyData = networkDiagnostics
+            .filter((record) => record.gateway_latency_ms !== null &&
+              record.gateway_latency_ms !== undefined)
+            .map((record) => ({
+              timestamp: record.checked_at,
+              value: Number(record.gateway_latency_ms),
+            }))
+
+          const dnsLatencyData = networkDiagnostics
+            .filter((record) => record.dns_resolution_time_ms !== null &&
+              record.dns_resolution_time_ms !== undefined)
+            .map((record) => ({
+              timestamp: record.checked_at,
+              value: Number(record.dns_resolution_time_ms),
+            }))
+
+          return (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <article className="cp-card p-5">
+                  <p className="text-sm text-slate-400">Gateway Status</p>
+                  <p className={`mt-3 text-xl font-bold ${diagnosticStatusColor(gatewayStatus)}`}>
+                    {gatewayStatus}
+                  </p>
+                  <p className="mt-2 break-all text-xs text-slate-500">
+                    {latest.gateway || 'Gateway unavailable'}
+                  </p>
+                </article>
+
+                <article className="cp-card p-5">
+                  <p className="text-sm text-slate-400">Gateway Latency</p>
+                  <p className="mt-3 text-2xl font-bold text-white">
+                    {formatLatency(latest.gateway_latency_ms)}
+                  </p>
+                  <p className="mt-2 text-xs text-slate-500">
+                    Average response time
+                  </p>
+                </article>
+
+                <article className="cp-card p-5">
+                  <p className="text-sm text-slate-400">Packet Loss</p>
+                  <p className="mt-3 text-2xl font-bold text-white">
+                    {latest.gateway_packet_loss_percent === null ||
+                    latest.gateway_packet_loss_percent === undefined
+                      ? '—'
+                      : `${Number(latest.gateway_packet_loss_percent).toFixed(1)}%`}
+                  </p>
+                  <p className="mt-2 text-xs text-slate-500">
+                    Gateway ping packet loss
+                  </p>
+                </article>
+
+                <article className="cp-card p-5">
+                  <p className="text-sm text-slate-400">DNS Status</p>
+                  <p className={`mt-3 text-xl font-bold ${diagnosticStatusColor(dnsStatus)}`}>
+                    {dnsStatus}
+                  </p>
+                  <p className="mt-2 text-xs text-slate-500">
+                    {latest.dns_hostname || 'DNS check'}
+                  </p>
+                </article>
+              </div>
+
+              <div className="cp-card p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-semibold text-white">
+                      DNS Resolution Time
+                    </h4>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Lookup duration in milliseconds
+                    </p>
+                  </div>
+                  <span className="text-sm font-semibold text-cyan-400">
+                    {formatLatency(latest.dns_resolution_time_ms)}
+                  </span>
+                </div>
+                <div className="mt-4">
+                  <ChartCard
+                    title="DNS Resolution History"
+                    subtitle="Historical DNS lookup duration (ms)"
+                    data={dnsLatencyData}
+                    color="#a78bfa"
+                  />
+                </div>
+              </div>
+
+              <ChartCard
+                title="Gateway Latency History"
+                subtitle="Historical gateway response time (ms)"
+                data={gatewayLatencyData}
+                color="#22d3ee"
+              />
+
+              <div className="cp-card p-5">
+                <h4 className="mb-3 font-semibold text-white">
+                  Latest DNS Resolved Addresses
+                </h4>
+                <div className="flex flex-wrap gap-2">
+                  {(latest.dns_resolved_addresses || []).length > 0
+                    ? latest.dns_resolved_addresses.map((address) => (
+                      <span
+                        key={address}
+                        className="rounded-lg bg-slate-800 px-3 py-2 font-mono text-xs text-cyan-300"
+                      >
+                        {address}
+                      </span>
+                    ))
+                    : <span className="text-sm text-slate-500">No addresses resolved.</span>}
+                </div>
+                <p className="mt-4 text-xs text-slate-500">
+                  Last diagnostic check: {formatTime(latest.checked_at)}
+                </p>
+              </div>
+            </div>
+          )
+        })()}
       </section>
 
       <section>

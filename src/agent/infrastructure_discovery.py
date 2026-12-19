@@ -73,6 +73,65 @@ def discover_disk_inventory():
     return disks
 
 
+
+
+def discover_network_interfaces():
+    """Discover network interfaces, addresses, status and traffic counters."""
+
+    interfaces = []
+
+    try:
+        addresses = psutil.net_if_addrs()
+        statistics = psutil.net_if_stats()
+        counters = psutil.net_io_counters(pernic=True) or {}
+
+        for interface_name, interface_addresses in addresses.items():
+            stats = statistics.get(interface_name)
+            traffic = counters.get(interface_name)
+
+            ipv4_addresses = []
+            ipv6_addresses = []
+            mac_address = None
+
+            for address in interface_addresses:
+                if address.family == socket.AF_INET:
+                    ipv4_addresses.append({
+                        "address": address.address,
+                        "netmask": address.netmask,
+                        "broadcast": address.broadcast,
+                    })
+                elif address.family == socket.AF_INET6:
+                    ipv6_addresses.append({
+                        "address": address.address,
+                        "netmask": address.netmask,
+                    })
+                elif getattr(psutil, "AF_LINK", None) == address.family:
+                    mac_address = address.address
+
+            interfaces.append({
+                "name": interface_name,
+                "mac_address": mac_address,
+                "ipv4_addresses": ipv4_addresses,
+                "ipv6_addresses": ipv6_addresses,
+                "is_up": bool(stats.isup) if stats else False,
+                "duplex": str(stats.duplex) if stats else "UNKNOWN",
+                "speed_mbps": stats.speed if stats else 0,
+                "mtu": stats.mtu if stats else 0,
+                "bytes_sent": traffic.bytes_sent if traffic else 0,
+                "bytes_received": traffic.bytes_recv if traffic else 0,
+                "packets_sent": traffic.packets_sent if traffic else 0,
+                "packets_received": traffic.packets_recv if traffic else 0,
+                "errors_in": traffic.errin if traffic else 0,
+                "errors_out": traffic.errout if traffic else 0,
+                "drops_in": traffic.dropin if traffic else 0,
+                "drops_out": traffic.dropout if traffic else 0,
+            })
+
+    except (PermissionError, OSError):
+        pass
+
+    return interfaces
+
 def discover_infrastructure():
     os_info = get_os_information()
 

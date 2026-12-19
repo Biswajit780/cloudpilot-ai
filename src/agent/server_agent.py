@@ -14,15 +14,57 @@ from datetime import datetime, timezone
 import psutil
 
 from src.agent.collector import collect_metrics
+from src.agent.network_diagnostics import collect_network_diagnostics
 from src.agent.infrastructure_discovery import (
     discover_infrastructure,
     discover_disk_inventory,
+    discover_network_interfaces,
 )
 
 
 # Persistent identity for this monitored server
 AGENT_DIR = Path.home() / ".cloudpilot-agent"
 SERVER_ID_FILE = AGENT_DIR / "server_id"
+
+# Refresh gateway and DNS diagnostics once per minute.
+NETWORK_DIAGNOSTICS_INTERVAL = 60
+_network_diagnostics_cache = None
+_network_diagnostics_last_check = 0.0
+
+
+def get_cached_network_diagnostics():
+    global _network_diagnostics_cache
+    global _network_diagnostics_last_check
+
+    now = time.monotonic()
+
+    if (
+        _network_diagnostics_cache is None
+        or now - _network_diagnostics_last_check >= NETWORK_DIAGNOSTICS_INTERVAL
+    ):
+        try:
+            _network_diagnostics_cache = collect_network_diagnostics()
+        except Exception as error:
+            print(f"[NETWORK DIAGNOSTICS ERROR] {error}")
+            _network_diagnostics_cache = {
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+                "gateway": None,
+                "gateway_check": {
+                    "status": "UNKNOWN",
+                    "latency_ms": None,
+                    "packet_loss_percent": None,
+                },
+                "dns_check": {
+                    "status": "UNKNOWN",
+                    "hostname": "example.com",
+                    "resolution_time_ms": None,
+                    "resolved_addresses": [],
+                },
+            }
+
+        _network_diagnostics_last_check = now
+
+    return _network_diagnostics_cache
 
 
 def get_server_id():
@@ -145,9 +187,11 @@ def collect_server_data():
 
         "network_sent_bytes": network.bytes_sent,
         "network_recv_bytes": network.bytes_recv,
+        "network_diagnostics": get_cached_network_diagnostics(),
         "infrastructure": {
             **discover_infrastructure(),
             "disks": discover_disk_inventory(),
+            "network_interfaces": discover_network_interfaces(),
         },
     }
 

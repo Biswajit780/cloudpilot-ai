@@ -14,9 +14,12 @@ from src.api.server_manager import (
     receive_heartbeat,
     get_servers,
     get_server_metrics,
+    get_server_network_traffic,
     update_server_metadata,
     save_server_infrastructure,
-    get_server_infrastructure
+    get_server_infrastructure,
+    save_network_diagnostics,
+    get_server_network_diagnostics
 )
 
 from pydantic import BaseModel, Field
@@ -53,6 +56,8 @@ from src.agent.incident_detector import generate_incidents
 
 from src.api.server_incident_manager import (
     evaluate_metric_incidents,
+    evaluate_network_spikes,
+    evaluate_network_health,
     get_server_incidents,
     acknowledge_server_incident,
     reopen_server_incident,
@@ -91,6 +96,7 @@ class ServerHeartbeat(BaseModel):
 
     # Optional for compatibility with older monitoring agents
     infrastructure: dict | None = None
+    network_diagnostics: dict | None = None
 
 # Project configuration
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -374,10 +380,33 @@ def server_heartbeat(
 
     heartbeat_data = data.model_dump()
 
-    # Keep infrastructure inventory separate from metric processing
+    # Keep infrastructure and network diagnostics separate
     infrastructure = heartbeat_data.pop("infrastructure", None)
+    network_diagnostics = heartbeat_data.pop("network_diagnostics", None)
 
-    heartbeat_result = receive_heartbeat(heartbeat_data)
+    network_interfaces = (
+        infrastructure.get("network_interfaces", [])
+        if infrastructure else []
+    )
+
+    heartbeat_result = receive_heartbeat(
+        heartbeat_data,
+        network_interfaces=network_interfaces,
+    )
+
+    network_health_incidents = []
+
+    if network_diagnostics:
+        diagnostic_save_result = save_network_diagnostics(
+            heartbeat_data["server_id"],
+            network_diagnostics,
+        )
+
+        if diagnostic_save_result and diagnostic_save_result.get("saved"):
+            network_health_incidents = evaluate_network_health(
+                heartbeat_data["server_id"],
+                network_diagnostics.get("checked_at"),
+            )
 
     if infrastructure:
         save_server_infrastructure(
@@ -386,6 +415,11 @@ def server_heartbeat(
         )
 
     detected_incidents = evaluate_metric_incidents(heartbeat_data)
+
+    network_incidents = evaluate_network_spikes(
+        heartbeat_data["server_id"],
+        heartbeat_data["timestamp"],
+    )
 
     metric_history = get_server_metrics(
         heartbeat_data["server_id"],
@@ -400,6 +434,8 @@ def server_heartbeat(
     return {
         **heartbeat_result,
         "detected_incidents": detected_incidents,
+        "network_incidents": network_incidents,
+        "network_health_incidents": network_health_incidents,
         "forecast": forecast,
     }
 
@@ -438,6 +474,40 @@ def update_server_metadata_route(
 @app.get("/servers/{server_id}/metrics")
 def server_metrics(server_id: str, limit: int = 50):
     result = get_server_metrics(server_id, limit)
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Server not found"
+        )
+
+    return result
+
+
+@app.get("/servers/{server_id}/network-diagnostics")
+def server_network_diagnostics(server_id: str, limit: int = 100):
+    result = get_server_network_diagnostics(server_id, limit)
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Server not found"
+        )
+
+    return result
+
+
+@app.get("/servers/{server_id}/network-traffic")
+def server_network_traffic(
+    server_id: str,
+    limit: int = 100,
+    interface_name: str | None = None,
+):
+    result = get_server_network_traffic(
+        server_id,
+        limit=limit,
+        interface_name=interface_name,
+    )
 
     if result is None:
         raise HTTPException(
