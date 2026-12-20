@@ -1,20 +1,43 @@
 import sqlite3
 from pathlib import Path
 from datetime import datetime, timezone
+from contextlib import contextmanager
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 DATA_DIR = BASE_DIR / "data"
 DB_FILE = DATA_DIR / "cloudpilot.db"
 
+SQLITE_BUSY_TIMEOUT_MS = 15000
 
+
+@contextmanager
 def get_connection():
+    """Provide a transaction-safe SQLite connection."""
+
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-    connection = sqlite3.connect(DB_FILE)
+    connection = sqlite3.connect(
+        DB_FILE,
+        timeout=SQLITE_BUSY_TIMEOUT_MS / 1000,
+    )
+
     connection.row_factory = sqlite3.Row
 
-    return connection
+    try:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute(
+            f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS}"
+        )
 
+        yield connection
+        connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
 
 def initialize_database():
     with get_connection() as connection:
@@ -274,6 +297,152 @@ def initialize_database():
                     ON DELETE CASCADE
             )
         """)
+
+                # Registered websites and API endpoints for availability monitoring.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS monitored_services (
+                service_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL,
+                interval_seconds INTEGER NOT NULL DEFAULT 60,
+                timeout_seconds INTEGER NOT NULL DEFAULT 10,
+                expected_status_code INTEGER NOT NULL DEFAULT 200,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                failure_count INTEGER NOT NULL DEFAULT 0,
+                success_count INTEGER NOT NULL DEFAULT 0,
+                last_status TEXT NOT NULL DEFAULT 'UNKNOWN',
+                last_checked_at TEXT,
+                last_response_time_ms REAL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_monitored_services_enabled
+            ON monitored_services(enabled, last_checked_at)
+        """)
+
+        # Historical HTTP availability check results.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS service_check_results (
+                check_id TEXT PRIMARY KEY,
+                service_id TEXT NOT NULL,
+                checked_at TEXT NOT NULL,
+                status TEXT NOT NULL,
+                is_available INTEGER NOT NULL,
+                http_status_code INTEGER,
+                response_time_ms REAL,
+                error_type TEXT,
+                error_message TEXT,
+                FOREIGN KEY (service_id)
+                    REFERENCES monitored_services(service_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_service_checks_service_time
+            ON service_check_results(service_id, checked_at DESC)
+        """)
+
+        # Dedicated incidents for monitored service outages.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS service_incidents (
+                incident_id TEXT PRIMARY KEY,
+                service_id TEXT NOT NULL,
+                severity TEXT NOT NULL DEFAULT 'CRITICAL',
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                message TEXT NOT NULL,
+                first_observed TEXT NOT NULL,
+                last_observed TEXT NOT NULL,
+                resolved_at TEXT,
+                event_count INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY (service_id)
+                    REFERENCES monitored_services(service_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_service_incidents_status_time
+            ON service_incidents(status, first_observed DESC)
+        """)
+
+        connection.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_active_service_incident
+            ON service_incidents(service_id)
+            WHERE status = 'ACTIVE'
+        """)
+
+        # Chronological service incident events.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS service_incident_events (
+                event_id TEXT PRIMARY KEY,
+                incident_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (incident_id)
+                    REFERENCES service_incidents(incident_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_service_incident_events_timeline
+            ON service_incident_events(incident_id, created_at)
+        """)
+
+        # Persistent administrator notifications.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS notifications (
+                notification_id TEXT PRIMARY KEY,
+                source_type TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                title TEXT NOT NULL,
+                message TEXT NOT NULL,
+                severity TEXT NOT NULL DEFAULT 'INFO',
+                created_at TEXT NOT NULL,
+                is_read INTEGER NOT NULL DEFAULT 0,
+                read_at TEXT,
+                UNIQUE(source_type, source_id, event_type)
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_notifications_created
+            ON notifications(created_at DESC)
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_notifications_unread
+            ON notifications(is_read, created_at DESC)
+        """)
+
+        # Persistent administrator notification preferences.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS notification_preferences (
+                preference_id TEXT PRIMARY KEY,
+                enabled_severities_json TEXT NOT NULL
+                    DEFAULT '["CRITICAL","HIGH","MEDIUM","WARNING","INFO","LOW"]',
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        connection.execute("""
+            INSERT OR IGNORE INTO notification_preferences (
+                preference_id,
+                enabled_severities_json,
+                updated_at
+            )
+            VALUES (
+                'default',
+                '["CRITICAL","HIGH","MEDIUM","WARNING","INFO","LOW"]',
+                ?
+            )
+        """, (datetime.now(timezone.utc).isoformat(),))
 
         # Migrate existing infrastructure tables to support disk inventory.
         infrastructure_columns = {

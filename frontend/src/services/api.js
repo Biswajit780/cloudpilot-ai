@@ -1,23 +1,77 @@
 const API_BASE_URL = '/api'
 
+function getCookie(name) {
+  const prefix = `${name}=`
+  const cookie = document.cookie
+    .split('; ')
+    .find((item) => item.startsWith(prefix))
+
+  return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : null
+}
+
 async function requestJSON(endpoint, options = {}) {
+  const method = (options.method || 'GET').toUpperCase()
+  const headers = {
+    'Content-Type': 'application/json',
+    ...options.headers,
+  }
+
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    const csrfToken = getCookie('cp_csrf')
+
+    if (csrfToken) {
+      headers['X-CSRF-Token'] = csrfToken
+    }
+  }
+
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
+    method,
+    credentials: 'include',
+    headers,
   })
 
   if (!response.ok) {
-    throw new Error(
-      `API request failed: ${response.status} ${response.statusText}`,
-    )
+    let message = `API request failed: ${response.status} ${response.statusText}`
+
+    try {
+      const error = await response.json()
+      message = error.detail || message
+    } catch {
+      // Keep the default error message.
+    }
+
+    const apiError = new Error(message)
+    apiError.status = response.status
+    throw apiError
+  }
+
+  if (response.status === 204) {
+    return null
   }
 
   return response.json()
 }
 
+// Authentication
+export function loginAdmin(username, password) {
+  return requestJSON('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+}
+
+export function getAdminSession() {
+  return requestJSON('/auth/me')
+}
+
+export function logoutAdmin() {
+  return requestJSON('/auth/logout', {
+    method: 'POST',
+  })
+}
+
+// General
 export function getHealth() {
   return requestJSON('/health')
 }
@@ -39,6 +93,8 @@ export function analyzeLogs() {
     method: 'POST',
   })
 }
+
+// Incidents
 export function getIncidents() {
   return requestJSON('/incidents')
 }
@@ -48,9 +104,7 @@ export function acknowledgeIncident(incidentId, acknowledgedBy) {
     `/incidents/${encodeURIComponent(incidentId)}/acknowledge`,
     {
       method: 'PUT',
-      body: JSON.stringify({
-        acknowledged_by: acknowledgedBy,
-      }),
+      body: JSON.stringify({ acknowledged_by: acknowledgedBy }),
     },
   )
 }
@@ -58,12 +112,11 @@ export function acknowledgeIncident(incidentId, acknowledgedBy) {
 export function reopenIncident(incidentId) {
   return requestJSON(
     `/incidents/${encodeURIComponent(incidentId)}/acknowledgment`,
-    {
-      method: 'DELETE',
-    },
+    { method: 'DELETE' },
   )
 }
 
+// Servers
 export function getServers() {
   return requestJSON('/servers')
 }
@@ -115,13 +168,11 @@ export function getServerIncidents() {
 export function analyzeServerIncident(incidentId) {
   return requestJSON(
     `/server-incidents/${encodeURIComponent(incidentId)}/analyze`,
-    {
-      method: 'POST',
-    },
+    { method: 'POST' },
   )
 }
 
-export async function getServerIncidentCorrelations() {
+export function getServerIncidentCorrelations() {
   return requestJSON('/server-incidents/correlations')
 }
 
@@ -130,9 +181,7 @@ export function acknowledgeServerIncident(incidentId, acknowledgedBy) {
     `/server-incidents/${encodeURIComponent(incidentId)}/acknowledge`,
     {
       method: 'PUT',
-      body: JSON.stringify({
-        acknowledged_by: acknowledgedBy,
-      }),
+      body: JSON.stringify({ acknowledged_by: acknowledgedBy }),
     },
   )
 }
@@ -140,13 +189,11 @@ export function acknowledgeServerIncident(incidentId, acknowledgedBy) {
 export function reopenServerIncident(incidentId) {
   return requestJSON(
     `/server-incidents/${encodeURIComponent(incidentId)}/acknowledgment`,
-    {
-      method: 'DELETE',
-    },
+    { method: 'DELETE' },
   )
 }
 
-
+// Forecasting
 export function getForecastSummary() {
   return requestJSON('/forecast/summary')
 }
@@ -177,9 +224,122 @@ export function acknowledgeForecastAlert(alertId, acknowledgedBy) {
     `/forecast/alerts/${encodeURIComponent(alertId)}/acknowledge`,
     {
       method: 'PUT',
-      body: JSON.stringify({
-        acknowledged_by: acknowledgedBy,
-      }),
+      body: JSON.stringify({ acknowledged_by: acknowledgedBy }),
     },
   )
+}
+
+
+// Service availability monitoring
+export function getServices(enabledOnly = false) {
+  const params = new URLSearchParams()
+  if (enabledOnly) params.set('enabled_only', 'true')
+  const query = params.toString()
+  return requestJSON(`/services${query ? `?${query}` : ''}`)
+}
+
+export function createService(data) {
+  return requestJSON('/services', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateService(serviceId, data) {
+  return requestJSON(`/services/${encodeURIComponent(serviceId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deleteService(serviceId) {
+  return requestJSON(`/services/${encodeURIComponent(serviceId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function checkService(serviceId) {
+  return requestJSON(`/services/${encodeURIComponent(serviceId)}/check`, {
+    method: 'POST',
+  })
+}
+
+export function getServiceHistory(serviceId, limit = 50) {
+  const params = new URLSearchParams({ limit: String(limit) })
+  return requestJSON(
+    `/services/${encodeURIComponent(serviceId)}/history?${params.toString()}`,
+  )
+}
+
+export function getServiceIncidents(activeOnly = false) {
+  const params = new URLSearchParams()
+  if (activeOnly) params.set('active_only', 'true')
+  const query = params.toString()
+  return requestJSON(`/services/incidents${query ? `?${query}` : ''}`)
+}
+
+export function getServiceIncidentTimeline(incidentId) {
+  return requestJSON(
+    `/services/incidents/${encodeURIComponent(incidentId)}/timeline`,
+  )
+}
+// Notifications
+export function getNotifications({
+  limit = 50,
+  offset = 0,
+  unreadOnly = false,
+  readOnly = false,
+  severity = '',
+  sourceType = '',
+} = {}) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+    unread_only: String(unreadOnly),
+    read_only: String(readOnly),
+  })
+
+  if (severity) params.set('severity', severity)
+  if (sourceType) params.set('source_type', sourceType)
+
+  return requestJSON(`/notifications?${params.toString()}`)
+}
+
+export function getNotificationPreferences() {
+  return requestJSON('/notifications/preferences')
+}
+
+export function updateNotificationPreferences(enabledSeverities) {
+  return requestJSON('/notifications/preferences', {
+    method: 'PUT',
+    body: JSON.stringify({
+      enabled_severities: enabledSeverities,
+    }),
+  })
+}
+
+export function markNotificationRead(notificationId) {
+  return requestJSON(
+    `/notifications/${encodeURIComponent(notificationId)}/read`,
+    { method: 'POST' },
+  )
+}
+
+export function markAllNotificationsRead() {
+  return requestJSON('/notifications/read-all', {
+    method: 'POST',
+  })
+}
+
+export function deleteNotification(notificationId) {
+  return requestJSON(
+    `/notifications/${encodeURIComponent(notificationId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export function clearReadNotifications() {
+  return requestJSON('/notifications/read', {
+    method: 'DELETE',
+  })
 }

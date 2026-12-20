@@ -1,8 +1,11 @@
-import { lazy, Suspense, useState } from 'react'
-import { Construction, LoaderCircle } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { Construction, LoaderCircle, AlertTriangle } from 'lucide-react'
 
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
+import Login from './pages/Login'
+import useBackendConnection from './hooks/useBackendConnection'
+import { getAdminSession, logoutAdmin } from './services/api'
 
 // Lazy-loaded pages
 const Dashboard = lazy(() => import('./pages/Dashboard'))
@@ -12,6 +15,8 @@ const Servers = lazy(() => import('./pages/Servers'))
 const Forecasting = lazy(() => import('./pages/Forecasting'))
 const ServerDetails = lazy(() => import('./pages/ServerDetails'))
 const NetworkPage = lazy(() => import('./pages/Network'))
+const Services = lazy(() => import('./pages/Services'))
+const NotificationCenter = lazy(() => import('./pages/NotificationCenter'))
 
 function ComingSoon({ title }) {
   return (
@@ -44,10 +49,66 @@ function PageLoader() {
 }
 
 function App() {
+  const [authStatus, setAuthStatus] = useState('checking')
+  const [admin, setAdmin] = useState(null)
+  const [authError, setAuthError] = useState('')
   const [activePage, setActivePage] = useState('Dashboard')
   const [selectedServerId, setSelectedServerId] = useState(null)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const backendStatus = useBackendConnection(authStatus === 'authenticated')
+
+  useEffect(() => {
+    let active = true
+
+    async function checkSession() {
+      try {
+        const result = await getAdminSession()
+
+        if (active) {
+          setAdmin({ username: result.username })
+          setAuthStatus('authenticated')
+        }
+      } catch (error) {
+        if (active) {
+          if (error.status === 401) {
+            setAuthStatus('unauthenticated')
+          } else {
+            setAuthError(error.message || 'Unable to verify administrator session.')
+            setAuthStatus('error')
+          }
+        }
+      }
+    }
+
+    checkSession()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  function handleLogin(username) {
+    setAdmin({ username })
+    setAuthError('')
+    setAuthStatus('authenticated')
+  }
+
+  async function handleLogout() {
+    setLogoutError('')
+
+    try {
+      await logoutAdmin()
+      setAdmin(null)
+      setActivePage('Dashboard')
+      setSelectedServerId(null)
+      setMobileMenuOpen(false)
+      setAuthStatus('unauthenticated')
+    } catch (error) {
+      setLogoutError(error.message || 'Unable to log out. Please try again.')
+    }
+  }
 
   function navigateTo(page) {
     setActivePage(page)
@@ -75,10 +136,47 @@ function App() {
     if (activePage === 'Forecasting') return <Forecasting />
     if (activePage === 'Dashboard') return <Dashboard />
     if (activePage === 'Incidents') return <Incidents />
+    if (activePage === 'Notification Center') {
+      return <NotificationCenter onNavigate={navigateTo} />
+    }
     if (activePage === 'Logs') return <LiveLogs />
     if (activePage === 'Network') return <NetworkPage />
+    if (activePage === 'Services') return <Services />
 
     return <ComingSoon title={activePage} />
+  }
+
+  if (authStatus === 'checking') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#080f1d] text-slate-400">
+        <LoaderCircle className="mr-3 animate-spin text-cyan-400" size={24} />
+        Verifying administrator session...
+      </div>
+    )
+  }
+
+  if (authStatus === 'error') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#080f1d] px-4">
+        <div className="max-w-md rounded-2xl border border-red-500/20 bg-[#0b1424] p-8 text-center">
+          <AlertTriangle className="mx-auto mb-4 text-red-400" size={32} />
+          <h2 className="text-lg font-semibold text-white">
+            Authentication service unavailable
+          </h2>
+          <p className="mt-3 text-sm text-slate-400">{authError}</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="mt-6 rounded-lg bg-cyan-500 px-5 py-2 text-sm font-semibold text-[#07111f] hover:bg-cyan-400"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (authStatus === 'unauthenticated') {
+    return <Login onLogin={handleLogin} />
   }
 
   return (
@@ -115,7 +213,17 @@ function App() {
         <Header
           title={activePage}
           onMobileMenu={() => setMobileMenuOpen(true)}
+          onLogout={handleLogout}
+          username={admin?.username}
+          backendStatus={backendStatus}
+          onNavigate={navigateTo}
         />
+
+        {logoutError && (
+          <div role="alert" className="mx-5 mt-4 rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400 md:mx-8">
+            {logoutError}
+          </div>
+        )}
 
         <div className="mx-auto max-w-[1600px] p-5 md:p-8">
           <Suspense fallback={<PageLoader />}>
