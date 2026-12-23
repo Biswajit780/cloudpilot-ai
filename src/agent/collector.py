@@ -1,6 +1,6 @@
 import psutil
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 def collect_metrics():
 
@@ -12,7 +12,7 @@ def collect_metrics():
 
 	metrics = {
 	
-	"timestamp": datetime.now().isoformat(),
+	"timestamp": datetime.now(timezone.utc).isoformat(),
 	"cpu_usage":cpu,
 	"memory_usage": memory.percent,
 	"available_memory_mb": round(memory.available / (1024 * 1024), 2),

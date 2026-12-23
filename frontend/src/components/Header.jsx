@@ -8,6 +8,7 @@ import {
   getNotifications,
   markNotificationRead,
   markAllNotificationsRead,
+  searchCloudPilot,
 } from '../services/api'
 
 function Header({
@@ -16,6 +17,7 @@ function Header({
   onLogout,
   username,
   backendStatus = 'CONNECTING',
+  canViewNotifications = true,
   onNavigate,
 }) {
   const [isOpen, setIsOpen] = useState(false)
@@ -25,8 +27,82 @@ function Header({
   const [error, setError] = useState('')
 
   const panelRef = useRef(null)
+  const searchPanelRef = useRef(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState([])
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchError, setSearchError] = useState('')
+
+  useEffect(() => {
+    const query = searchQuery.trim()
+
+    if (query.length < 2) {
+      return undefined
+    }
+
+    let cancelled = false
+    const timer = window.setTimeout(async () => {
+      setSearchLoading(true)
+      setSearchError('')
+
+      try {
+        const response = await searchCloudPilot(query)
+        if (!cancelled) {
+          setSearchResults(response.results || [])
+          setSearchOpen(true)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setSearchResults([])
+          setSearchError(err.message || 'Search is unavailable.')
+        }
+      } finally {
+        if (!cancelled) setSearchLoading(false)
+      }
+    }, 300)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [searchQuery])
+
+  useEffect(() => {
+    if (!searchOpen) return undefined
+
+    function handleSearchOutside(event) {
+      if (
+        searchPanelRef.current &&
+        !searchPanelRef.current.contains(event.target)
+      ) {
+        setSearchOpen(false)
+      }
+    }
+
+    function handleSearchEscape(event) {
+      if (event.key === 'Escape') setSearchOpen(false)
+    }
+
+    document.addEventListener('mousedown', handleSearchOutside)
+    document.addEventListener('keydown', handleSearchEscape)
+
+    return () => {
+      document.removeEventListener('mousedown', handleSearchOutside)
+      document.removeEventListener('keydown', handleSearchEscape)
+    }
+  }, [searchOpen])
+
+  const selectSearchResult = (result) => {
+    setSearchOpen(false)
+    setSearchQuery('')
+    setSearchResults([])
+    if (result.target && onNavigate) onNavigate(result.target)
+  }
 
   const refreshNotifications = useCallback(async () => {
+    if (!canViewNotifications) return
+
     try {
       const result = await getNotifications()
 
@@ -36,9 +112,13 @@ function Header({
     } catch {
       setError('Unable to load notifications.')
     }
-  }, [])
+  }, [canViewNotifications])
 
   useEffect(() => {
+    if (!canViewNotifications) {
+      return undefined
+    }
+
     let timer
 
     const poll = async () => {
@@ -52,10 +132,10 @@ function Header({
     poll()
 
     return () => window.clearTimeout(timer)
-  }, [refreshNotifications])
+  }, [refreshNotifications, canViewNotifications])
 
   useEffect(() => {
-    if (!isOpen) return undefined
+    if (!isOpen || !canViewNotifications) return undefined
 
     function handleOutsideClick(event) {
       if (
@@ -79,9 +159,11 @@ function Header({
       document.removeEventListener('mousedown', handleOutsideClick)
       document.removeEventListener('keydown', handleEscape)
     }
-  }, [isOpen])
+  }, [isOpen, canViewNotifications])
 
   const toggleNotifications = async () => {
+    if (!canViewNotifications) return
+
     const nextOpen = !isOpen
     setIsOpen(nextOpen)
 
@@ -144,12 +226,78 @@ function Header({
       </div>
 
       <div className="flex items-center gap-3 md:gap-5">
-        <div className="hidden items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-400 sm:flex">
-          <Search size={15} />
-          <span>Search coming soon</span>
+        <div className="relative hidden sm:block" ref={searchPanelRef}>
+          <div className="flex w-64 items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 focus-within:border-cyan-500">
+            {searchLoading ? (
+              <LoaderCircle size={15} className="animate-spin text-cyan-400" />
+            ) : (
+              <Search size={15} className="text-slate-400" />
+            )}
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => {
+                const value = event.target.value
+                setSearchQuery(value)
+                setSearchOpen(true)
+
+                if (value.trim().length < 2) {
+                  setSearchResults([])
+                  setSearchError('')
+                  setSearchLoading(false)
+                }
+              }}
+              onFocus={() => {
+                if (searchQuery.trim().length >= 2) setSearchOpen(true)
+              }}
+              placeholder="Search servers, containers..."
+              aria-label="Search CloudPilot"
+              className="w-full bg-transparent text-xs text-white outline-none placeholder:text-slate-500"
+            />
+          </div>
+
+          {searchOpen && searchQuery.trim().length >= 2 && (
+            <div className="absolute right-0 z-50 mt-2 max-h-96 w-[min(420px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-slate-700 bg-[#111d30] shadow-2xl">
+              {searchError ? (
+                <p role="alert" className="p-4 text-sm text-rose-300">
+                  {searchError}
+                </p>
+              ) : searchLoading ? (
+                <p className="p-4 text-sm text-slate-400">Searching...</p>
+              ) : searchResults.length ? (
+                searchResults.map((result) => (
+                  <button
+                    key={`${result.type}:${result.id}`}
+                    type="button"
+                    onClick={() => selectSearchResult(result)}
+                    className="block w-full border-b border-slate-800 px-4 py-3 text-left last:border-0 hover:bg-slate-800/70"
+                  >
+                    <span className="flex items-center justify-between gap-3">
+                      <span className="truncate text-sm font-medium text-white">
+                        {result.title}
+                      </span>
+                      <span className="shrink-0 rounded-full border border-cyan-500/20 bg-cyan-500/10 px-2 py-0.5 text-[10px] text-cyan-300">
+                        {result.type}
+                      </span>
+                    </span>
+                    <span className="mt-1 block truncate text-xs text-slate-400">
+                      {result.description}
+                    </span>
+                  </button>
+                ))
+              ) : (
+                <p className="p-4 text-sm text-slate-400">
+                  No matching servers, containers or incidents.
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
-        <div className="relative" ref={panelRef}>
+        <div
+          className={`relative ${canViewNotifications ? '' : 'hidden'}`}
+          ref={panelRef}
+        >
           <button
             onClick={toggleNotifications}
             className="relative rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white"

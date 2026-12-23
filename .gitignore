@@ -10,3 +10,44 @@ logs/*.log
 .pytest_cache/
 .coverage
 htmlcov/
+
+# CloudPilot secrets and local configuration
+agent.env
+*.env
+*.env.*
+!*.env.example
+
+# SQLite database and sidecar files
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Local backups
+*.bak
+*.backup
+
+# CloudPilot runtime data and generated backups
+data/
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite-wal
+*.sqlite-shm
+
+# Local database snapshots
+*.sqlite3.backup*
+database.py.backup*
+/backups/
+/cloudpilot-ai/
+
+# Additional timestamped development backups
+*.before*
+*.bak_*
+*.backup_*
+*.v1_backup
+*.pre_*
+*.syntax-repair-*
+*.before_*
+/=
+*.v*-test-backup

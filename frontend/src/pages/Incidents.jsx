@@ -1,4 +1,11 @@
+import CloudPilotErrorState from '../components/CloudPilotErrorState'
+import CloudPilotEmptyState from '../components/CloudPilotEmptyState'
 import { useCallback, useEffect, useState } from 'react'
+import CloudPilotSkeleton from '../components/CloudPilotSkeleton'
+import { Virtuoso } from 'react-virtuoso'
+import VirtualizedScroller from '../components/VirtualizedScroller'
+import useCloudPilotPagination from '../hooks/useCloudPilotPagination'
+import CloudPilotPagination from '../components/CloudPilotPagination'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -17,6 +24,7 @@ import {
   getIncidents,
   acknowledgeIncident,
   reopenIncident,
+  getOperationsIntelligence,
 } from '../services/api'
 
 import ServerIncidents from '../components/ServerIncidents'
@@ -224,6 +232,28 @@ function Incidents() {
   const [severityFilter, setSeverityFilter] = useState('ALL')
   const [searchQuery, setSearchQuery] = useState('')
   const [actionLoadingId, setActionLoadingId] = useState(null)
+  const [operations, setOperations] = useState(null)
+  const [operationsError, setOperationsError] = useState('')
+  const [operationsLoading, setOperationsLoading] = useState(true)
+
+  const recommendations = Array.isArray(operations?.recommendations)
+    ? operations.recommendations : []
+  const recurringPatterns = Array.isArray(operations?.recurring_patterns)
+    ? operations.recurring_patterns : []
+  const recommendationPagination = useCloudPilotPagination(recommendations, 10)
+  const recurringPatternPagination = useCloudPilotPagination(recurringPatterns, 10)
+
+  const loadOperations = useCallback(async () => {
+    try {
+      const result = await getOperationsIntelligence()
+      setOperations(result)
+      setOperationsError('')
+    } catch (err) {
+      setOperationsError(err.message || 'Unable to load operations intelligence')
+    } finally {
+      setOperationsLoading(false)
+    }
+  }, [])
 
   const loadIncidents = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true)
@@ -286,6 +316,16 @@ function Incidents() {
   }
 
   useEffect(() => {
+    const initialTimeout = setTimeout(loadOperations, 0)
+    const operationsInterval = setInterval(loadOperations, 30000)
+
+    return () => {
+      clearTimeout(initialTimeout)
+      clearInterval(operationsInterval)
+    }
+  }, [loadOperations])
+
+  useEffect(() => {
     const initialTimeout = setTimeout(() => {
       loadIncidents()
     }, 0)
@@ -331,12 +371,7 @@ function Incidents() {
     )
 
   if (loading && !data) {
-    return (
-      <div className="cp-card flex min-h-64 items-center justify-center gap-3 text-slate-400">
-        <RefreshCw className="animate-spin" size={20} />
-        Loading incidents...
-      </div>
-    )
+    return <CloudPilotSkeleton variant="list" count={6} />
   }
 
   return (
@@ -365,10 +400,11 @@ function Incidents() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-400">
-          <AlertTriangle size={18} />
-          {error}
-        </div>
+        <CloudPilotErrorState
+          message={error}
+          onRetry={() => loadIncidents(true)}
+          retrying={refreshing}
+        />
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -423,6 +459,350 @@ function Incidents() {
           </div>
         </div>
       </div>
+
+
+      <section className="cp-card space-y-5 p-5">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h3 className="text-lg font-bold text-white">
+              AI Operations Intelligence
+            </h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Consolidated incident evidence, operational risk and investigation priorities.
+            </p>
+          </div>
+          <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1 text-xs font-semibold text-blue-300">
+            Evidence-based analysis
+          </span>
+        </div>
+
+        {operationsLoading && !operations ? (
+          <CloudPilotSkeleton variant="cards" count={4} compact />
+        ) : operationsError ? (
+          <p role="alert" className="text-sm text-rose-400">{operationsError}</p>
+        ) : operations ? (
+          <>
+            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+                <p className="text-xs text-slate-400">Operational risk</p>
+                <p className="mt-2 text-3xl font-bold text-white">
+                  {operations.risk.score}<span className="text-sm text-slate-500">/100</span>
+                </p>
+                <p className="mt-1 text-xs font-semibold text-amber-300">
+                  {operations.risk.level}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+                <p className="text-xs text-slate-400">Active incidents</p>
+                <p className="mt-2 text-3xl font-bold text-white">
+                  {operations.summary.active_incidents}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+                <p className="text-xs text-slate-400">Recurring patterns</p>
+                <p className="mt-2 text-3xl font-bold text-white">
+                  {operations.summary.recurring_patterns}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+                <p className="text-xs text-slate-400">Recommendations</p>
+                <p className="mt-2 text-3xl font-bold text-white">
+                  {operations.summary.recommendations}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              <div className="rounded-xl border border-slate-800 p-4">
+                <h4 className="mb-3 font-semibold text-white">Risk contributors</h4>
+                <div className="space-y-3">
+                  {operations.risk.factors.map((factor) => (
+                    <div key={factor.name}>
+                      <div className="flex justify-between gap-3 text-xs">
+                        <span className="text-slate-300">{factor.name}</span>
+                        <span className="font-semibold text-white">+{factor.points}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">{factor.description}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 p-4">
+                <h4 className="mb-3 font-semibold text-white">Risk trend and recovery intelligence</h4>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-lg bg-slate-900 p-3">
+                    <p className="text-xs text-slate-500">Risk change</p>
+                    <p className={`mt-1 text-xl font-bold ${
+                      operations.risk_change > 0
+                        ? 'text-red-300'
+                        : operations.risk_change < 0
+                          ? 'text-green-300'
+                          : 'text-slate-200'
+                    }`}>
+                      {operations.risk_change > 0 ? '+' : ''}{operations.risk_change ?? 0}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {operations.risk_history?.direction || 'UNCHANGED'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-slate-900 p-3">
+                    <p className="text-xs text-slate-500">Recovered incidents</p>
+                    <p className="mt-1 text-xl font-bold text-green-300">
+                      {operations.recovery_intelligence?.recovered_incidents ?? 0}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {operations.recovery_intelligence?.measurable_recoveries ?? 0} measurable durations
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-slate-900 p-3">
+                    <p className="text-xs text-slate-500">Average recovery</p>
+                    <p className="mt-1 text-xl font-bold text-white">
+                      {operations.recovery_intelligence?.average_recovery_minutes == null
+                        ? '—'
+                        : `${operations.recovery_intelligence.average_recovery_minutes} min`}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-slate-900 p-3">
+                    <p className="text-xs text-slate-500">Risk snapshots</p>
+                    <p className="mt-1 text-xl font-bold text-white">
+                      {operations.risk_history?.history?.length ?? 0}
+                    </p>
+                    <p className="text-[11px] text-slate-500">Last 7 days</p>
+                  </div>
+                </div>
+                <p className="mt-3 text-[11px] text-slate-500">
+                  {operations.recovery_intelligence?.limitations}
+                </p>
+              </div>
+
+              <div className="grid gap-4 xl:grid-cols-2">
+                <div className="rounded-xl border border-slate-800 p-4">
+                  <h4 className="mb-3 font-semibold text-white">
+                    Investigation groups
+                  </h4>
+                  {operations.investigation_groups?.length ? (
+                    <div className="space-y-2">
+                      {operations.investigation_groups.map((group) => (
+                        <div key={group.group_id} className="rounded-lg bg-slate-900 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-white">
+                              {group.hostname || group.server_id || 'Unmapped server'}
+                            </p>
+                            <span className="text-xs font-bold text-amber-300">
+                              {group.highest_severity}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-slate-400">
+                            {group.incident_count} related incidents · {group.sources.join(', ')}
+                          </p>
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            Components: {group.components.join(', ')}
+                          </p>
+                          <p className="mt-2 text-[11px] text-amber-300/70">
+                            Grouped for investigation; not proof of causation.
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">
+                      No multi-incident investigation groups detected.
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-800 p-4">
+                  <h4 className="mb-3 font-semibold text-white">
+                    Possible duplicate representations
+                  </h4>
+                  <p className="mb-3 text-xs text-slate-500">
+                    {operations.deduplication?.candidate_count ?? 0} cross-source candidates.
+                    Original incident records are preserved.
+                  </p>
+                  {operations.deduplication?.candidates?.length ? (
+                    <div className="space-y-2">
+                      {operations.deduplication.candidates.slice(0, 5).map((candidate) => (
+                        <div key={`${candidate.server_id}-${candidate.fingerprint}`}
+                          className="rounded-lg bg-slate-900 p-3">
+                          <p className="text-xs font-medium text-slate-200">
+                            {candidate.fingerprint}
+                          </p>
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            {candidate.hostname || candidate.server_id} · {candidate.sources.join(', ')}
+                          </p>
+                          <p className="mt-1 text-[11px] text-amber-300">
+                            {candidate.incident_count} records · manual verification required
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">
+                      No cross-source duplicate candidates detected.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 p-4">
+                <h4 className="mb-3 font-semibold text-white">Probable root-cause candidates</h4>
+                {operations.probable_causes.length ? (
+                  <div className="space-y-3">
+                    {operations.probable_causes.slice(0, 5).map((cause, index) => (
+                      <div key={`${cause.server_id}-${cause.component}-${index}`}
+                        className="rounded-lg bg-slate-900 p-3">
+                        <div className="flex justify-between gap-3">
+                          <p className="text-sm font-semibold text-white">{cause.component}</p>
+                          <span className="text-xs font-bold text-amber-300">{cause.score}/100</span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-400">
+                          {cause.hostname || cause.server_id || 'Server not mapped'}
+                          {' · '}{(cause.confidence_label || 'LIMITED_EVIDENCE').replaceAll('_', ' ')}
+                        </p>
+                        <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-slate-500">
+                          {cause.evidence.map((item, itemIndex) => (
+                            <li key={itemIndex}>{item}</li>
+                          ))}
+                        </ul>
+                        <p className="mt-2 border-t border-slate-800 pt-2 text-[11px] text-amber-300/80">
+                          {cause.interpretation || 'Evidence-based candidate; causation is not confirmed.'}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-slate-500">No active incident evidence to rank.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              <div className="rounded-xl border border-slate-800 p-4">
+                <h4 className="mb-3 font-semibold text-white">Investigation recommendations</h4>
+                {recommendations.length ? (
+                  <>
+                    <div className="space-y-3">
+                    {recommendationPagination.items.map((item, index) => (
+                      <div key={`${item.title}-${index}`} className="rounded-lg bg-slate-900 p-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-white">{item.title}</span>
+                          <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-300">
+                            {item.priority}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-400">{item.reason}</p>
+                        <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs text-slate-300">
+                          {item.steps.map((step, stepIndex) => (
+                            <li key={stepIndex}>{step}</li>
+                          ))}
+                        </ol>
+                      </div>
+                    ))}
+                    </div>
+                    <CloudPilotPagination
+                      table={recommendationPagination.table}
+                      totalItems={recommendations.length}
+                    />
+                  </>
+                ) : (
+                  <p className="text-sm text-slate-500">No recommendations at this time.</p>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-800 p-4">
+                <h4 className="mb-3 font-semibold text-white">Recurring failure patterns · 7 days</h4>
+                {recurringPatterns.length ? (
+                  <>
+                    <div className="space-y-2">
+                    {recurringPatternPagination.items.map((item, index) => {
+                      const activeCount = item.active_count ?? 0
+                      const historicalCount = item.historical_count ?? Math.max(
+                        0, (item.recurrence_count ?? item.count ?? 0) - activeCount
+                      )
+                      const isActive = item.state
+                        ? item.state === 'ACTIVE'
+                        : activeCount > 0
+
+                      const formatPatternDate = (value) => {
+                        if (!value) return 'Not available'
+                        const date = new Date(value)
+                        return Number.isNaN(date.getTime())
+                          ? 'Not available'
+                          : date.toLocaleString()
+                      }
+
+                      return (
+                        <div key={`${item.pattern}-${index}`}
+                          className="rounded-lg bg-slate-900 p-3">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <p className="min-w-0 flex-1 text-xs font-medium text-slate-200">
+                              {item.pattern}
+                            </p>
+                            <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${
+                              isActive
+                                ? 'bg-red-500/10 text-red-300'
+                                : 'bg-slate-700/60 text-slate-300'
+                            }`}>
+                              {isActive ? 'ACTIVE' : 'HISTORICAL'}
+                            </span>
+                          </div>
+
+                          <div className="mt-3 grid grid-cols-3 gap-2">
+                            <div className="rounded-md bg-slate-800/70 p-2">
+                              <p className="text-[10px] text-slate-500">Occurrences</p>
+                              <p className="mt-1 text-sm font-bold text-white">
+                                {item.recurrence_count ?? item.count ?? 0}
+                              </p>
+                            </div>
+                            <div className="rounded-md bg-slate-800/70 p-2">
+                              <p className="text-[10px] text-slate-500">Active</p>
+                              <p className="mt-1 text-sm font-bold text-red-300">
+                                {activeCount}
+                              </p>
+                            </div>
+                            <div className="rounded-md bg-slate-800/70 p-2">
+                              <p className="text-[10px] text-slate-500">Historical</p>
+                              <p className="mt-1 text-sm font-bold text-slate-300">
+                                {historicalCount}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="mt-3 grid gap-1 text-[11px] text-slate-500 sm:grid-cols-2">
+                            <p>First seen: {formatPatternDate(item.first_seen)}</p>
+                            <p>Last seen: {formatPatternDate(item.last_seen || item.latest)}</p>
+                          </div>
+
+                          <p className="mt-2 text-[11px] text-slate-500">
+                            Sources: {(item.sources || []).join(', ') || 'Unknown'}
+                          </p>
+                        </div>
+                      )
+                    })}
+                    </div>
+                    <CloudPilotPagination
+                      table={recurringPatternPagination.table}
+                      totalItems={recurringPatterns.length}
+                    />
+                  </>
+                ) : (
+                  <p className="text-sm text-slate-500">No repeated patterns detected in the current window.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+              <p className="text-xs leading-relaxed text-amber-200">
+                {operations.limitations.join(' ')}
+                {' '}Recommendations are advisory. No remediation is executed automatically.
+              </p>
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-slate-500">Operational intelligence is not available.</p>
+        )}
+      </section>
 
       <section className="cp-card overflow-hidden">
         <div className="flex flex-col justify-between gap-2 border-b border-slate-800 p-5 sm:flex-row sm:items-center">
@@ -483,27 +863,30 @@ function Incidents() {
         </div>
 
         {filteredIncidents.length > 0 ? (
-          filteredIncidents.map((incident) => (
-            <IncidentRow
-              key={incident.incident_id}
-              incident={incident}
-              onAcknowledge={handleAcknowledge}
-              onReopen={handleReopen}
-              actionLoading={actionLoadingId === incident.incident_id}
-            />
-          ))
-        ) : (
-          <div className="p-10 text-center">
-            <CheckCircle2 className="mx-auto mb-3 text-green-400" size={32} />
-
-            <p className="font-semibold text-white">
-              No matching incidents
-            </p>
-
-            <p className="mt-1 text-sm text-slate-400">
-              Try changing your search or severity filter.
-            </p>
-          </div>
+          <Virtuoso
+            style={{ height: 'min(68vh, 720px)' }}
+            data={filteredIncidents}
+            components={{ Scroller: VirtualizedScroller }}
+            computeItemKey={(index, incident) =>
+              incident.incident_id || index
+            }
+            increaseViewportBy={{ top: 240, bottom: 480 }}
+            itemContent={(_, incident) => (
+              <IncidentRow
+                incident={incident}
+                onAcknowledge={handleAcknowledge}
+                onReopen={handleReopen}
+                actionLoading={actionLoadingId === incident.incident_id}
+              />
+            )}
+          />
+        ) : error ? null : (
+          <CloudPilotEmptyState
+            variant="filtered"
+            title="No matching incidents"
+            description="Try changing your search or severity filter."
+            compact
+          />
         )}
       </section>
 

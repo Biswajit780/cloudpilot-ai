@@ -1,4 +1,7 @@
+import CloudPilotErrorState from '../components/CloudPilotErrorState'
+import CloudPilotEmptyState from '../components/CloudPilotEmptyState'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import CloudPilotSkeleton from '../components/CloudPilotSkeleton'
 import {
   Activity,
   AlertTriangle,
@@ -31,6 +34,8 @@ import {
   getForecastAlerts,
   acknowledgeForecastAlert,
 } from '../services/api'
+import useCloudPilotPagination from '../hooks/useCloudPilotPagination'
+import CloudPilotPagination from '../components/CloudPilotPagination'
 
 ChartJS.register(
   CategoryScale,
@@ -281,6 +286,7 @@ function Forecasting() {
   const activeAlerts = alerts.filter(
     (alert) => alert.status === 'ACTIVE',
   )
+  const alertPagination = useCloudPilotPagination(alerts, 10)
 
   const chartData = useMemo(() => {
     const grouped = new Map()
@@ -381,12 +387,7 @@ function Forecasting() {
   }
 
   if (loading && !summary) {
-    return (
-      <div className="cp-card flex min-h-64 items-center justify-center text-slate-400">
-        <RefreshCw size={20} className="mr-3 animate-spin" />
-        Loading forecasting intelligence...
-      </div>
-    )
+    return <CloudPilotSkeleton variant="charts" count={4} />
   }
 
   return (
@@ -417,9 +418,12 @@ function Forecasting() {
       </section>
 
       {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
-          {error}
-        </div>
+        <CloudPilotErrorState
+          title="Forecasting data unavailable"
+          message={error}
+          onRetry={() => loadData(true)}
+          retrying={refreshing}
+        />
       )}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -627,8 +631,9 @@ function Forecasting() {
         </div>
 
         {alerts.length > 0 ? (
-          <div className="divide-y divide-slate-800">
-            {alerts.map((alert) => (
+          <>
+            <div className="divide-y divide-slate-800">
+            {alertPagination.items.map((alert) => (
               <article
                 key={alert.alert_id}
                 className="flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between"
@@ -687,17 +692,18 @@ function Forecasting() {
                 )}
               </article>
             ))}
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center px-5 py-12 text-center">
-            <ShieldCheck size={34} className="mb-3 text-emerald-400" />
-            <h4 className="font-semibold text-white">
-              No forecast alerts
-            </h4>
-            <p className="mt-1 text-sm text-slate-500">
-              No active or historical resource exhaustion alerts were returned.
-            </p>
-          </div>
+            </div>
+            <CloudPilotPagination
+              table={alertPagination.table}
+              totalItems={alerts.length}
+            />
+          </>
+        ) : error ? null : (
+          <CloudPilotEmptyState
+            title="No forecast alerts"
+            description="No active or historical resource exhaustion alerts were returned."
+            compact
+          />
         )}
       </section>
 

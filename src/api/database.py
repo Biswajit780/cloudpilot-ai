@@ -464,6 +464,211 @@ def initialize_database():
                 ADD COLUMN network_interfaces_json TEXT NOT NULL DEFAULT '[]'
             """)
 
+        if "default_gateways_json" not in infrastructure_columns:
+            connection.execute("""
+                ALTER TABLE server_infrastructure
+                ADD COLUMN default_gateways_json TEXT NOT NULL DEFAULT '[]'
+            """)
+
+        if "network_routes_json" not in infrastructure_columns:
+            connection.execute("""
+                ALTER TABLE server_infrastructure
+                ADD COLUMN network_routes_json TEXT NOT NULL DEFAULT '[]'
+            """)
+
+        if "dns_configuration_json" not in infrastructure_columns:
+            connection.execute("""
+                ALTER TABLE server_infrastructure
+                ADD COLUMN dns_configuration_json TEXT NOT NULL DEFAULT '{}'
+            """)
+
+        # Current discovered infrastructure components.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS infrastructure_components (
+                component_id TEXT PRIMARY KEY,
+                server_id TEXT NOT NULL,
+                component_type TEXT NOT NULL,
+                component_key TEXT NOT NULL,
+                name TEXT NOT NULL,
+                status TEXT NOT NULL,
+                details_json TEXT NOT NULL DEFAULT '{}',
+                fingerprint TEXT NOT NULL,
+                first_seen TEXT NOT NULL,
+                last_seen TEXT NOT NULL,
+                removed_at TEXT,
+                UNIQUE(server_id, component_type, component_key),
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_infrastructure_components_type
+            ON infrastructure_components(component_type, removed_at)
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_infrastructure_components_server
+            ON infrastructure_components(server_id, removed_at)
+        """)
+
+        # Append-only infrastructure change history.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS infrastructure_change_events (
+                event_id TEXT PRIMARY KEY,
+                component_id TEXT NOT NULL,
+                server_id TEXT NOT NULL,
+                component_type TEXT NOT NULL,
+                component_key TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                name TEXT NOT NULL,
+                details_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_infrastructure_changes_time
+            ON infrastructure_change_events(created_at DESC)
+        """)
+
+        # v2: preserve before/after values for new infrastructure events.
+        event_columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(infrastructure_change_events)"
+            ).fetchall()
+        }
+        if "previous_details_json" not in event_columns:
+            connection.execute("""
+                ALTER TABLE infrastructure_change_events
+                ADD COLUMN previous_details_json TEXT NOT NULL DEFAULT '{}'
+            """)
+
+        # First-seen configuration baseline for each discovered component.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS infrastructure_baselines (
+                component_id TEXT PRIMARY KEY,
+                server_id TEXT NOT NULL,
+                component_type TEXT NOT NULL,
+                component_key TEXT NOT NULL,
+                details_json TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL,
+                captured_at TEXT NOT NULL,
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        # Persistent security audit trail.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS security_audit_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                severity TEXT NOT NULL DEFAULT 'INFO',
+                actor TEXT,
+                source_ip TEXT,
+                details_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_security_audit_created
+            ON security_audit_events(created_at DESC)
+        """)
+
+
+        # Persistent per-server container telemetry.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS container_metrics_history (
+                metric_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                server_id TEXT NOT NULL,
+                container_id TEXT NOT NULL,
+                container_name TEXT NOT NULL,
+                image TEXT,
+                timestamp TEXT NOT NULL,
+                state TEXT,
+                health TEXT,
+                status TEXT,
+                cpu_percent REAL,
+                memory_percent REAL,
+                memory_usage_bytes INTEGER,
+                memory_limit_bytes INTEGER,
+                network_rx_bytes INTEGER,
+                network_tx_bytes INTEGER,
+                network_rx_bytes_per_sec REAL,
+                network_tx_bytes_per_sec REAL,
+                restart_count INTEGER,
+                pids INTEGER,
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id) ON DELETE CASCADE
+            )
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_container_metrics_history
+            ON container_metrics_history(
+                server_id, container_id, timestamp
+            )
+        """)
+
+        # Container incident lifecycle and event timeline.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS container_incidents (
+                incident_id TEXT PRIMARY KEY,
+                server_id TEXT NOT NULL,
+                container_id TEXT NOT NULL,
+                container_name TEXT NOT NULL,
+                component TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                message TEXT NOT NULL,
+                current_value REAL,
+                threshold_value REAL,
+                first_observed TEXT NOT NULL,
+                last_observed TEXT NOT NULL,
+                event_count INTEGER NOT NULL DEFAULT 1,
+                recovery_count INTEGER NOT NULL DEFAULT 0,
+                acknowledged INTEGER NOT NULL DEFAULT 0,
+                acknowledged_by TEXT,
+                acknowledged_at TEXT,
+                resolved_at TEXT,
+                FOREIGN KEY (server_id)
+                    REFERENCES servers(server_id) ON DELETE CASCADE
+            )
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_container_incidents_server_time
+            ON container_incidents(server_id, last_observed)
+        """)
+        connection.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_active_container_incident
+            ON container_incidents(server_id, container_id, component)
+            WHERE status = 'ACTIVE'
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS container_incident_events (
+                event_id TEXT PRIMARY KEY,
+                incident_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (incident_id)
+                    REFERENCES container_incidents(incident_id)
+                    ON DELETE CASCADE
+            )
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_container_incident_events
+            ON container_incident_events(incident_id, created_at)
+        """)
+
         connection.commit()
 
 def get_all_acknowledgments():

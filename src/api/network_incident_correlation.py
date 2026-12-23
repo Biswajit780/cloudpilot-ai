@@ -46,6 +46,59 @@ def traffic_component(component):
     }
 
 
+def find_shared_infrastructure_failures(first, second):
+    """Match independently observed gateway or DNS failures."""
+
+    first_sample = first.get("_network_evidence", {}).get(
+        "diagnostic_sample", {}
+    )
+    second_sample = second.get("_network_evidence", {}).get(
+        "diagnostic_sample", {}
+    )
+
+    matches = []
+
+    first_gateway = (first_sample.get("gateway") or "").strip()
+    second_gateway = (second_sample.get("gateway") or "").strip()
+
+    if (
+        first_gateway
+        and first_gateway == second_gateway
+        and first_sample.get("gateway_status") == "UNREACHABLE"
+        and second_sample.get("gateway_status") == "UNREACHABLE"
+        and first.get("component") == "Network Gateway"
+        and second.get("component") == "Network Gateway"
+    ):
+        matches.append({
+            "type": "SHARED_GATEWAY",
+            "gateway": first_gateway,
+            "status": "UNREACHABLE",
+        })
+
+    first_hostname = (
+        first_sample.get("dns_hostname") or ""
+    ).strip().lower().rstrip(".")
+    second_hostname = (
+        second_sample.get("dns_hostname") or ""
+    ).strip().lower().rstrip(".")
+
+    if (
+        first_hostname
+        and first_hostname == second_hostname
+        and first_sample.get("dns_status") == "FAILED"
+        and second_sample.get("dns_status") == "FAILED"
+        and first.get("component") == "Network DNS"
+        and second.get("component") == "Network DNS"
+    ):
+        matches.append({
+            "type": "SHARED_DNS_HOSTNAME",
+            "hostname": first_hostname,
+            "status": "FAILED",
+        })
+
+    return matches
+
+
 def collect_network_evidence(connection, incident):
     """Collect the nearest stored traffic and diagnostic samples."""
 
@@ -107,9 +160,10 @@ def collect_network_evidence(connection, incident):
             }
 
     rows = connection.execute("""
-        SELECT checked_at, gateway_status,
+        SELECT checked_at, gateway, gateway_status,
                gateway_packet_loss_percent,
-               gateway_latency_ms, dns_status
+               gateway_latency_ms, dns_status,
+               dns_hostname
         FROM server_network_diagnostics
         WHERE server_id = ?
         ORDER BY diagnostic_id DESC
@@ -304,6 +358,62 @@ def correlate_network_incidents(incidents, window_minutes=15):
                         f"{first_traffic['direction'].lower()} anomalies "
                         f"within {window_minutes} minutes. "
                         f"Interface names match: {same_interface}."
+                    ),
+                )
+
+            # Different servers with matching failed infrastructure evidence.
+            if (
+                not same_server
+                and first_component in NETWORK_HEALTH_COMPONENTS
+                and second_component in NETWORK_HEALTH_COMPONENTS
+            ):
+                shared_failures = find_shared_infrastructure_failures(
+                    first, second
+                )
+
+                if shared_failures:
+                    descriptions = []
+
+                    for match in shared_failures:
+                        if match["type"] == "SHARED_GATEWAY":
+                            descriptions.append(
+                                f"Both servers reported their gateway "
+                                f"{match['gateway']} as UNREACHABLE."
+                            )
+                        elif match["type"] == "SHARED_DNS_HOSTNAME":
+                            descriptions.append(
+                                f"Both servers failed DNS resolution "
+                                f"for {match['hostname']}."
+                            )
+
+                    add(
+                        first,
+                        second,
+                        "CROSS_SERVER_SHARED_NETWORK_INFRASTRUCTURE",
+                        "MEDIUM",
+                        " ".join(descriptions) +
+                        " Matching telemetry suggests a shared "
+                        "infrastructure issue, but causation is not proven.",
+                    )
+
+            # Multiple different network diagnostic failures on one server.
+            if (
+                same_server
+                and first_component in NETWORK_HEALTH_COMPONENTS
+                and second_component in NETWORK_HEALTH_COMPONENTS
+                and first_component != second_component
+            ):
+                add(
+                    first,
+                    second,
+                    "NETWORK_DIAGNOSTIC_COMBINATION",
+                    "MEDIUM",
+                    (
+                        f"{first_component} and {second_component} "
+                        "diagnostic incidents were recorded on the same "
+                        f"server within {window_minutes} minutes. "
+                        "A shared infrastructure issue is possible, "
+                        "but causation is not established."
                     ),
                 )
 

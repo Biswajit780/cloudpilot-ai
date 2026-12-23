@@ -165,6 +165,8 @@ function IncidentCard({ incident }) {
 }
 
 function ServerDetails({ serverId, onBack }) {
+  const [activeTab, setActiveTab] = useState('overview')
+
   const [server, setServer] = useState(null)
   const [metrics, setMetrics] = useState([])
   const [incidents, setIncidents] = useState([])
@@ -376,6 +378,45 @@ function ServerDetails({ serverId, onBack }) {
         </div>
       </section>
 
+      <div
+        role="tablist"
+        aria-label="Server detail sections"
+        className="flex gap-2 overflow-x-auto border-b border-slate-800 pb-2"
+      >
+        {[
+          ['overview', 'Overview'],
+          ['metrics', 'Metrics'],
+          ['network', 'Network'],
+          ['infrastructure', 'Infrastructure'],
+          ['incidents', 'Incidents'],
+          ['prediction', 'Prediction'],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            id={`server-tab-${id}`}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === id}
+            aria-controls={`server-panel-${id}`}
+            onClick={() => setActiveTab(id)}
+            className={`shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition ${
+              activeTab === id
+                ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-500/30'
+                : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'infrastructure' && (
+      <div
+        id="server-panel-infrastructure"
+        role="tabpanel"
+        aria-labelledby="server-tab-infrastructure"
+        className="space-y-5"
+      >
       <section className="cp-card p-5">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -620,7 +661,16 @@ function ServerDetails({ serverId, onBack }) {
           </p>
         )}
       </section>
+      </div>
+      )}
 
+      {activeTab === 'overview' && (
+      <div
+        id="server-panel-overview"
+        role="tabpanel"
+        aria-labelledby="server-tab-overview"
+        className="space-y-5"
+      >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="CPU Usage"
@@ -660,6 +710,16 @@ function ServerDetails({ serverId, onBack }) {
         </div>
       )}
 
+      </div>
+      )}
+
+      {activeTab === 'metrics' && (
+      <div
+        id="server-panel-metrics"
+        role="tabpanel"
+        aria-labelledby="server-tab-metrics"
+        className="space-y-5"
+      >
       <section>
         <div className="mb-4 flex items-center justify-between">
           <div>
@@ -695,6 +755,16 @@ function ServerDetails({ serverId, onBack }) {
         </div>
       </section>
 
+      </div>
+      )}
+
+      {activeTab === 'network' && (
+      <div
+        id="server-panel-network"
+        role="tabpanel"
+        aria-labelledby="server-tab-network"
+        className="space-y-5"
+      >
       <section>
         <div className="mb-4">
           <h3 className="text-lg font-semibold text-white">
@@ -894,6 +964,16 @@ function ServerDetails({ serverId, onBack }) {
         })()}
       </section>
 
+      </div>
+      )}
+
+      {activeTab === 'incidents' && (
+      <div
+        id="server-panel-incidents"
+        role="tabpanel"
+        aria-labelledby="server-tab-incidents"
+        className="space-y-5"
+      >
       <section>
         <h3 className="mb-4 text-lg font-semibold text-white">
           Incident History
@@ -915,6 +995,16 @@ function ServerDetails({ serverId, onBack }) {
         )}
       </section>
 
+      </div>
+      )}
+
+      {activeTab === 'prediction' && (
+      <div
+        id="server-panel-prediction"
+        role="tabpanel"
+        aria-labelledby="server-tab-prediction"
+        className="space-y-5"
+      >
       <section>
         <h3 className="mb-4 text-lg font-semibold text-white">
           Incident Prediction
@@ -932,6 +1022,8 @@ function ServerDetails({ serverId, onBack }) {
           </div>
         )}
       </section>
+      </div>
+      )}
     </div>
   )
 }

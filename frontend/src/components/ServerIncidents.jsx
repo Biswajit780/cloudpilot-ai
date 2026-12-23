@@ -1,6 +1,6 @@
 
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -19,6 +19,8 @@ import {
   reopenServerIncident,
   analyzeServerIncident,
 } from '../services/api'
+import useCloudPilotPagination from '../hooks/useCloudPilotPagination'
+import CloudPilotPagination from './CloudPilotPagination'
 
 const severityStyles = {
   CRITICAL: 'border-red-500/30 bg-red-500/10 text-red-400',
@@ -421,6 +423,7 @@ function ServerIncidents() {
     server: 'ALL',
   })
 
+
   const loadServerIncidents = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true)
 
@@ -533,7 +536,7 @@ function ServerIncidents() {
   const summary = data?.severity_summary || {}
   const status = data?.status_summary || {}
 
-  const incidents = data?.incidents || []
+  const incidents = useMemo(() => data?.incidents || [], [data])
 
   const serverOptions = [
     ...new Map(
@@ -547,7 +550,7 @@ function ServerIncidents() {
     ).values(),
   ]
 
-  const filteredIncidents = incidents.filter((incident) => {
+  const filteredIncidents = useMemo(() => incidents.filter((incident) => {
     return (
       (filters.severity === 'ALL' ||
         incident.severity === filters.severity) &&
@@ -558,7 +561,15 @@ function ServerIncidents() {
       (filters.server === 'ALL' ||
         incident.server_id === filters.server)
     )
-  })
+  }), [incidents, filters])
+
+  const incidentPagination = useCloudPilotPagination(filteredIncidents, 10)
+
+  const correlationItems = useMemo(
+    () => correlationData?.correlations || [],
+    [correlationData],
+  )
+  const correlationPagination = useCloudPilotPagination(correlationItems, 10)
 
   if (loading && !data) {
     return (
@@ -733,9 +744,10 @@ function ServerIncidents() {
           </div>
         )}
 
-        {correlationData?.correlations?.length > 0 ? (
-          <div className="space-y-3">
-            {correlationData.correlations.map((correlation) => (
+        {correlationItems.length > 0 ? (
+          <>
+            <div className="space-y-3">
+              {correlationPagination.items.map((correlation) => (
               <div
                 key={correlation.correlation_id}
                 className="rounded-lg border border-slate-700 bg-slate-900/70 p-4"
@@ -853,8 +865,14 @@ function ServerIncidents() {
                   }
                 </p>
               </div>
-            ))}
-          </div>
+              ))}
+            </div>
+
+            <CloudPilotPagination
+              table={correlationPagination.table}
+              totalItems={correlationItems.length}
+            />
+          </>
         ) : (
           <div className="rounded-lg bg-slate-900/60 p-5 text-center">
             <GitBranch className="mx-auto mb-2 text-slate-500" size={25} />
@@ -955,7 +973,8 @@ function ServerIncidents() {
       </div>
 
       {filteredIncidents.length > 0 ? (
-        filteredIncidents.map((incident) => (
+        <>
+          {incidentPagination.items.map((incident) => (
           <ServerIncidentCard
             key={incident.incident_id}
             incident={incident}
@@ -971,7 +990,12 @@ function ServerIncidents() {
                 : ''
             }
           />
-        ))
+          ))}
+          <CloudPilotPagination
+            table={incidentPagination.table}
+            totalItems={filteredIncidents.length}
+          />
+        </>
       ) : (
         <div className="p-10 text-center">
           <CheckCircle2

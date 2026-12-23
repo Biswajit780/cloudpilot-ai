@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import urllib.request
 import urllib.error
@@ -239,6 +240,8 @@ def collect_network_diagnostic_assessment(incident):
 
     window_start = first - timedelta(minutes=15)
     window_end = last + timedelta(minutes=15)
+    query_start = window_start.astimezone(timezone.utc).isoformat()
+    query_end = window_end.astimezone(timezone.utc).isoformat()
 
     with get_connection() as connection:
         rows = connection.execute("""
@@ -248,9 +251,14 @@ def collect_network_diagnostic_assessment(incident):
                    dns_resolved_addresses_json
             FROM server_network_diagnostics
             WHERE server_id = ?
-            ORDER BY diagnostic_id DESC
-            LIMIT 200
-        """, (incident["server_id"],)).fetchall()
+              AND checked_at >= ?
+              AND checked_at <= ?
+            ORDER BY checked_at ASC
+        """, (
+            incident["server_id"],
+            query_start,
+            query_end,
+        )).fetchall()
 
     samples = []
 
@@ -261,7 +269,10 @@ def collect_network_diagnostic_assessment(incident):
         if checked_at and window_start <= checked_at <= window_end:
             samples.append(sample)
 
-    samples.sort(key=lambda item: item["checked_at"])
+    samples.sort(
+        key=lambda item: parse_timestamp(item["checked_at"])
+        or datetime.min.replace(tzinfo=timezone.utc)
+    )
 
     if not samples:
         return {
@@ -298,6 +309,21 @@ def collect_network_diagnostic_assessment(incident):
     observed_status = None
     finding = None
 
+    def numeric_value(raw):
+        try:
+            parsed = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return parsed if math.isfinite(parsed) else None
+
+    def valid_threshold(raw, fallback, maximum=None):
+        parsed = numeric_value(raw)
+        if parsed is None or parsed <= 0:
+            return fallback
+        if maximum is not None and parsed > maximum:
+            return fallback
+        return parsed
+
     if diagnostic_type == "gateway":
         observed_status = latest.get("gateway_status")
         if observed_status == "UNREACHABLE":
@@ -311,28 +337,32 @@ def collect_network_diagnostic_assessment(incident):
             status = "INSUFFICIENT_DATA"
 
     elif diagnostic_type == "packet_loss":
-        value = latest.get("gateway_packet_loss_percent")
-        if value is not None:
-            value = float(value)
-            threshold = threshold if threshold is not None else (50.0 if value >= 50 else 20.0)
-            status = "UNHEALTHY" if value >= 20 else "HEALTHY"
-            finding = (
-                f"Gateway packet loss measured {value:.2f}%."
+        value = numeric_value(
+            latest.get("gateway_packet_loss_percent")
+        )
+        if value is not None and 0 <= value <= 100:
+            threshold = valid_threshold(
+                threshold, fallback=20.0, maximum=100.0
             )
+            status = "UNHEALTHY" if value >= threshold else "HEALTHY"
+            finding = f"Gateway packet loss measured {value:.2f}%."
         else:
+            value = None
             status = "INSUFFICIENT_DATA"
-            finding = "Packet-loss measurement is unavailable."
+            finding = "Packet-loss measurement is unavailable or invalid."
 
     elif diagnostic_type == "latency":
-        value = latest.get("gateway_latency_ms")
-        if value is not None:
-            value = float(value)
-            threshold = threshold if threshold is not None else (250.0 if value >= 250 else 100.0)
-            status = "UNHEALTHY" if value >= 100 else "HEALTHY"
+        value = numeric_value(latest.get("gateway_latency_ms"))
+        if value is not None and value >= 0:
+            threshold = valid_threshold(
+                threshold, fallback=100.0
+            )
+            status = "UNHEALTHY" if value >= threshold else "HEALTHY"
             finding = f"Gateway latency measured {value:.2f} ms."
         else:
+            value = None
             status = "INSUFFICIENT_DATA"
-            finding = "Gateway latency measurement is unavailable."
+            finding = "Gateway latency measurement is unavailable or invalid."
 
     elif diagnostic_type == "dns":
         observed_status = latest.get("dns_status")
@@ -644,7 +674,7 @@ is required.
 
         limitations = diagnostic.get("evidence_limitations", [])
         limitation_text = (
-            "\\n".join(f"- {item}" for item in limitations)
+            "\n".join(f"- {item}" for item in limitations)
             if limitations
             else "- No additional diagnostic limitations reported."
         )
@@ -780,7 +810,7 @@ independent infrastructure or service evidence establishes it.
 
         limitations = network.get("evidence_limitations", [])
         limitation_text = (
-            "\\n".join(f"- {item}" for item in limitations)
+            "\n".join(f"- {item}" for item in limitations)
             if limitations
             else "- No baseline or incident-sample limitations reported."
         )

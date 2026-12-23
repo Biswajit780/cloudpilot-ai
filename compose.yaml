@@ -1,0 +1,99 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: cloudpilot-api
+    cpus: 1.5
+    mem_limit: 1g
+
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    environment:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+    user: "${CLOUDPILOT_UID:-1000}:${CLOUDPILOT_GID:-1000}"
+
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    networks:
+      - cloudpilot-network
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    container_name: cloudpilot-frontend
+    cpus: 0.5
+    mem_limit: 256m
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+    user: "101:101"
+
+    read_only: true
+
+    tmpfs:
+      - /run:rw,noexec,nosuid,size=8m,uid=101,gid=101,mode=0755
+      - /var/cache/nginx:rw,noexec,nosuid,size=16m,uid=101,gid=101,mode=0750
+      - /var/log/nginx:rw,noexec,nosuid,size=8m,uid=101,gid=101,mode=0750
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    networks:
+      - cloudpilot-network
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  cloudpilot-network:
+    driver: bridge

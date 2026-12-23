@@ -2,6 +2,7 @@ import uuid
 
 from src.api.database import get_connection
 from src.api.server_manager import refresh_server_statuses
+from src.api.notification_manager import create_notification
 from datetime import datetime, timezone
 
 
@@ -66,6 +67,35 @@ def record_incident_event(
         actor,
         timestamp,
     ))
+
+    if event_type in ("CREATED", "RECOVERED"):
+        incident = connection.execute(
+            """
+            SELECT server_id, component, severity
+            FROM server_incidents
+            WHERE incident_id = ?
+            """,
+            (incident_id,),
+        ).fetchone()
+
+        if incident:
+            recovered = event_type == "RECOVERED"
+            component = incident["component"]
+
+            create_notification(
+                connection,
+                source_type="SERVER_INCIDENT",
+                source_id=incident_id,
+                event_type=event_type,
+                title=(
+                    f"Server incident recovered: {component}"
+                    if recovered
+                    else f"Server incident: {component}"
+                ),
+                message=message,
+                severity=incident["severity"],
+                created_at=timestamp,
+            )
 
 
 def evaluate_metric_incidents(data):

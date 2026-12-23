@@ -1,16 +1,48 @@
-# React + Vite
+# CloudPilot AI Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The frontend is a React application built with Vite and served in the
+Docker Compose deployment by Nginx.
 
-Currently, two official plugins are available:
+## Requirements
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Node.js 26
+- npm (included with Node.js)
 
-## React Compiler
+## Install dependencies
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+From the repository root:
 
-## Expanding the ESLint configuration
+```bash
+cd frontend
+npm ci
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Development
+
+```bash
+npm run dev
+```
+
+Vite prints the local development URL when the server starts. The development
+server is intended for local development, not production hosting.
+
+## Quality checks
+
+```bash
+npm run lint
+npm run build
+```
+
+The production build is written to `dist/`.
+
+## Docker deployment
+
+From the repository root:
+
+```bash
+sudo docker compose build frontend
+sudo docker compose up -d frontend
+sudo docker compose ps
+```
+
+The production frontend is served by Nginx on `http://127.0.0.1:8080`.

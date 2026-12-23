@@ -1,5 +1,9 @@
+import ScrollToTopButton from './components/ScrollToTopButton'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Construction, LoaderCircle, AlertTriangle } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import useSmoothScroll from './hooks/useSmoothScroll'
+import { Construction, AlertTriangle } from 'lucide-react'
+import CloudPilotLoader from './components/CloudPilotLoader'
 
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
@@ -10,6 +14,8 @@ import { getAdminSession, logoutAdmin } from './services/api'
 // Lazy-loaded pages
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Incidents = lazy(() => import('./pages/Incidents'))
+const OperationsIntelligence = lazy(() => import('./pages/OperationsIntelligence'))
+const OperationsCommandCenter = lazy(() => import('./pages/OperationsCommandCenter'))
 const LiveLogs = lazy(() => import('./components/logs/LiveLogs'))
 const Servers = lazy(() => import('./pages/Servers'))
 const Forecasting = lazy(() => import('./pages/Forecasting'))
@@ -17,6 +23,16 @@ const ServerDetails = lazy(() => import('./pages/ServerDetails'))
 const NetworkPage = lazy(() => import('./pages/Network'))
 const Services = lazy(() => import('./pages/Services'))
 const NotificationCenter = lazy(() => import('./pages/NotificationCenter'))
+const Observability = lazy(() => import('./pages/Observability'))
+const Infrastructure = lazy(() => import('./pages/Infrastructure'))
+const InfrastructureRelationships = lazy(() => import('./pages/InfrastructureRelationships'))
+const FleetCapacity = lazy(() => import('./pages/FleetCapacity'))
+const Security = lazy(() => import('./pages/Security'))
+const UserManagement = lazy(() => import('./pages/UserManagement'))
+const GroupManagement = lazy(() => import('./pages/GroupManagement'))
+const RecycleBin = lazy(() => import('./pages/RecycleBin'))
+const GuestAccess = lazy(() => import('./pages/GuestAccess'))
+const ChangePassword = lazy(() => import('./pages/ChangePassword'))
 
 function ComingSoon({ title }) {
   return (
@@ -40,15 +56,35 @@ function ComingSoon({ title }) {
 }
 
 function PageLoader() {
+  return <CloudPilotLoader label="Preparing module..." />
+}
+
+function AuthTransitionOverlay({ type }) {
+  const label = type === 'logout'
+    ? 'Securing your session...'
+    : 'Preparing your workspace...'
+
   return (
-    <div className="cp-card flex min-h-64 items-center justify-center text-slate-400">
-      <LoaderCircle className="mr-3 animate-spin" size={22} />
-      Loading module...
-    </div>
+    <AnimatePresence>
+      {type && (
+        <motion.div
+          key={type}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#080f1d]/95 backdrop-blur-sm"
+        >
+          <CloudPilotLoader label={label} fullscreen />
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }
 
 function App() {
+  useSmoothScroll()
+  const prefersReducedMotion = useReducedMotion()
   const [authStatus, setAuthStatus] = useState('checking')
   const [admin, setAdmin] = useState(null)
   const [authError, setAuthError] = useState('')
@@ -57,7 +93,18 @@ function App() {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [logoutError, setLogoutError] = useState('')
+  const [authTransition, setAuthTransition] = useState('')
   const backendStatus = useBackendConnection(authStatus === 'authenticated')
+
+  useEffect(() => {
+    if (!authTransition) return undefined
+
+    const timer = window.setTimeout(() => {
+      setAuthTransition('')
+    }, 850)
+
+    return () => window.clearTimeout(timer)
+  }, [authTransition])
 
   useEffect(() => {
     let active = true
@@ -67,7 +114,7 @@ function App() {
         const result = await getAdminSession()
 
         if (active) {
-          setAdmin({ username: result.username })
+          setAdmin(result)
           setAuthStatus('authenticated')
         }
       } catch (error) {
@@ -89,14 +136,19 @@ function App() {
     }
   }, [])
 
-  function handleLogin(username) {
-    setAdmin({ username })
+  function handleLogin(identity) {
+    setAuthTransition('login')
+    setAdmin(identity)
     setAuthError('')
+    setActivePage('Dashboard')
+    setSelectedServerId(null)
+    setMobileMenuOpen(false)
     setAuthStatus('authenticated')
   }
 
   async function handleLogout() {
     setLogoutError('')
+    setAuthTransition('logout')
 
     try {
       await logoutAdmin()
@@ -106,6 +158,7 @@ function App() {
       setMobileMenuOpen(false)
       setAuthStatus('unauthenticated')
     } catch (error) {
+      setAuthTransition('')
       setLogoutError(error.message || 'Unable to log out. Please try again.')
     }
   }
@@ -136,22 +189,33 @@ function App() {
     if (activePage === 'Forecasting') return <Forecasting />
     if (activePage === 'Dashboard') return <Dashboard />
     if (activePage === 'Incidents') return <Incidents />
+    if (activePage === 'Operations Intelligence') return <OperationsIntelligence />
+    if (activePage === 'AI Operations Command Center') return <OperationsCommandCenter />
     if (activePage === 'Notification Center') {
       return <NotificationCenter onNavigate={navigateTo} />
     }
     if (activePage === 'Logs') return <LiveLogs />
     if (activePage === 'Network') return <NetworkPage />
     if (activePage === 'Services') return <Services />
+    if (activePage === 'Observability') return <Observability admin={admin} />
+    if (activePage === 'Infrastructure') return <Infrastructure />
+    if (activePage === 'Infrastructure Relationships') return <InfrastructureRelationships />
+    if (activePage === 'Fleet Capacity') return <FleetCapacity />
+    if (activePage === 'Security') return <Security />
+    if (activePage === 'User Management') return <UserManagement admin={admin} />
+    if (activePage === 'Group Management') return <GroupManagement admin={admin} />
+    if (activePage === 'Recycle Bin') return <RecycleBin admin={admin} />
+    if (activePage === 'Guest Access') return <GuestAccess admin={admin} />
 
     return <ComingSoon title={activePage} />
   }
 
   if (authStatus === 'checking') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#080f1d] text-slate-400">
-        <LoaderCircle className="mr-3 animate-spin text-cyan-400" size={24} />
-        Verifying administrator session...
-      </div>
+      <CloudPilotLoader
+        fullscreen
+        label="Verifying your secure session..."
+      />
     )
   }
 
@@ -176,7 +240,26 @@ function App() {
   }
 
   if (authStatus === 'unauthenticated') {
-    return <Login onLogin={handleLogin} />
+    return (
+      <>
+        <Login onLogin={handleLogin} />
+        <AuthTransitionOverlay type={authTransition} />
+      </>
+    )
+  }
+
+  if (admin?.force_password_change) {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <ChangePassword
+          forced
+          onComplete={async () => {
+            const refreshed = await getAdminSession()
+            setAdmin(refreshed)
+          }}
+        />
+      </Suspense>
+    )
   }
 
   return (
@@ -187,6 +270,7 @@ function App() {
           onNavigate={navigateTo}
           collapsed={collapsed}
           onToggle={() => setCollapsed((current) => !current)}
+          admin={admin}
         />
       </div>
 
@@ -204,6 +288,7 @@ function App() {
               onNavigate={navigateTo}
               collapsed={false}
               onToggle={() => setMobileMenuOpen(false)}
+              admin={admin}
             />
           </div>
         </div>
@@ -216,6 +301,10 @@ function App() {
           onLogout={handleLogout}
           username={admin?.username}
           backendStatus={backendStatus}
+          canViewNotifications={
+            admin?.role === 'SUPER_ADMIN' ||
+            admin?.permissions?.includes('notifications:read')
+          }
           onNavigate={navigateTo}
         />
 
@@ -226,11 +315,33 @@ function App() {
         )}
 
         <div className="mx-auto max-w-[1600px] p-5 md:p-8">
-          <Suspense fallback={<PageLoader />}>
-            {renderPage()}
-          </Suspense>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={`${activePage}:${selectedServerId || ''}`}
+              initial={
+                prefersReducedMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: 8 }
+              }
+              animate={{ opacity: 1, y: 0 }}
+              exit={{
+                opacity: 0,
+                y: prefersReducedMotion ? 0 : -4,
+              }}
+              transition={{
+                duration: prefersReducedMotion ? 0.1 : 0.18,
+                ease: 'easeOut',
+              }}
+            >
+              <Suspense fallback={<PageLoader />}>
+                {renderPage()}
+              </Suspense>
+            </motion.div>
+          </AnimatePresence>
         </div>
       </main>
+      <ScrollToTopButton />
+      <AuthTransitionOverlay type={authTransition} />
     </div>
   )
 }

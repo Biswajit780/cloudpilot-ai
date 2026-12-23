@@ -3,13 +3,13 @@ import os
 import platform
 import socket
 import uuid
-import os
 import time
 import urllib.request
 import urllib.error
 
 from pathlib import Path
 from datetime import datetime, timezone
+from src.logging.config import configure_logging
 
 import psutil
 
@@ -19,8 +19,12 @@ from src.agent.infrastructure_discovery import (
     discover_infrastructure,
     discover_disk_inventory,
     discover_network_interfaces,
+    discover_network_routes,
+    discover_default_gateway,
+    discover_dns_configuration,
 )
 
+logger = configure_logging("agent")
 
 # Persistent identity for this monitored server
 AGENT_DIR = Path.home() / ".cloudpilot-agent"
@@ -45,7 +49,7 @@ def get_cached_network_diagnostics():
         try:
             _network_diagnostics_cache = collect_network_diagnostics()
         except Exception as error:
-            print(f"[NETWORK DIAGNOSTICS ERROR] {error}")
+            logger.exception("Network diagnostics collection failed; using UNKNOWN fallback")
             _network_diagnostics_cache = {
                 "checked_at": datetime.now(timezone.utc).isoformat(),
                 "gateway": None,
@@ -101,7 +105,7 @@ def get_server_ip():
 
     return "127.0.0.1"
 
-def send_heartbeat(data):
+def send_heartbeat(data, max_attempts=3):
     api_url = os.getenv(
         "CP_API_URL",
         "http://127.0.0.1:8000"
@@ -113,7 +117,6 @@ def send_heartbeat(data):
         raise RuntimeError("CP_AGENT_TOKEN is not configured")
 
     url = f"{api_url.rstrip('/')}/servers/heartbeat"
-
     payload = json.dumps(data).encode("utf-8")
 
     request = urllib.request.Request(
@@ -126,28 +129,54 @@ def send_heartbeat(data):
         method="POST"
     )
 
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            result = json.loads(response.read().decode("utf-8"))
-            print(
-                f"[SUCCESS] {result['hostname']} | "
-                f"Status: {result['status']} | "
-                f"Time: {result['timestamp']}"
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                result = json.loads(response.read().decode("utf-8"))
+
+                logger.info(
+                    "Heartbeat sent successfully: %s | Status: %s | Time: %s",
+                    result["hostname"],
+                    result["status"],
+                    result["timestamp"],
+                )
+                return True
+
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or attempt == max_attempts:
+                logger.error("Heartbeat rejected with HTTP status %s", error.code)
+                return False
+
+            logger.warning(
+                "Heartbeat connection failed; attempt %s/%s",
+                attempt,
+                max_attempts,
             )
 
-    except urllib.error.HTTPError as error:
-        print(f"[HTTP ERROR] {error.code}: {error.read().decode()}")
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            if attempt == max_attempts:
+                logger.error(
+                    "Heartbeat failed after %s attempts: %s",
+                    max_attempts,
+                    type(error).__name__,
+                )
+                return False
 
-    except urllib.error.URLError as error:
-        print(f"[CONNECTION ERROR] {error.reason}")
+            logger.warning(
+                "Heartbeat connection failed; attempt %s/%s",
+                attempt,
+                max_attempts,
+            )
 
+        time.sleep(2 ** (attempt - 1))
+
+    return False
 
 def run_agent(interval=15):
-    print("================================")
-    print(" CLOUDPILOT AI SERVER AGENT")
-    print("================================")
-    print(f"Heartbeat interval: {interval} seconds")
-    print("Press CTRL+C to stop.\n")
+    logger.info(
+        "CloudPilot AI server agent starting; heartbeat_interval=%s seconds",
+        interval,
+    )
 
     while True:
         try:
@@ -156,12 +185,47 @@ def run_agent(interval=15):
             time.sleep(interval)
 
         except KeyboardInterrupt:
-            print("\nCloudPilot AI agent stopped.")
+            logger.info("CloudPilot AI server agent stopped")
             break
 
         except Exception as error:
-            print(f"[AGENT ERROR] {error}")
+            logger.exception("Agent loop failed")
             time.sleep(interval)
+
+def get_container_metrics_snapshot():
+    """Read the root collector's restricted Docker metrics snapshot."""
+    snapshot_path = Path("/run/cloudpilot/containers.json")
+
+    try:
+        with snapshot_path.open("r", encoding="utf-8") as handle:
+            snapshot = json.load(handle)
+
+        collected_at = snapshot.get("collected_at")
+        timestamp = datetime.fromisoformat(
+            collected_at.replace("Z", "+00:00")
+        )
+        age = (datetime.now(timezone.utc) - timestamp).total_seconds()
+
+        if age < 0 or age > 90:
+            return {
+                "available": False,
+                "collected_at": collected_at,
+                "containers": [],
+                "container_count": 0,
+                "error": "stale_snapshot",
+            }
+
+        return snapshot
+
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return {
+            "available": False,
+            "collected_at": datetime.now(timezone.utc).isoformat(),
+            "containers": [],
+            "container_count": 0,
+            "error": "snapshot_unavailable",
+        }
+
 
 def collect_server_data():
 
@@ -170,6 +234,18 @@ def collect_server_data():
 
     # Collect network traffic counters
     network = psutil.net_io_counters()
+
+    # Discover routes once and reuse them for gateway detection.
+    network_routes = discover_network_routes()
+
+    infrastructure = {
+        **discover_infrastructure(),
+        "disks": discover_disk_inventory(),
+        "network_interfaces": discover_network_interfaces(),
+        "network_routes": network_routes,
+        "default_gateways": discover_default_gateway(network_routes),
+        "dns_configuration": discover_dns_configuration(),
+    }
 
     # Identify the current machine
     server_data = {
@@ -188,11 +264,8 @@ def collect_server_data():
         "network_sent_bytes": network.bytes_sent,
         "network_recv_bytes": network.bytes_recv,
         "network_diagnostics": get_cached_network_diagnostics(),
-        "infrastructure": {
-            **discover_infrastructure(),
-            "disks": discover_disk_inventory(),
-            "network_interfaces": discover_network_interfaces(),
-        },
+        "container_metrics": get_container_metrics_snapshot(),
+        "infrastructure": infrastructure,
     }
 
     return server_data

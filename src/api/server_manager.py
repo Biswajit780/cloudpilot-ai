@@ -4,8 +4,52 @@ from datetime import datetime, timezone, timedelta
 from src.api.database import get_connection
 
 
+STALE_THRESHOLD_SECONDS = 30
 OFFLINE_THRESHOLD_SECONDS = 60
 
+def calculate_agent_health(last_seen, now=None):
+    """Calculate agent health from its most recent heartbeat."""
+
+    if not last_seen:
+        return {
+            "agent_health": "UNKNOWN",
+            "heartbeat_age_seconds": None,
+        }
+
+    try:
+        heartbeat_time = datetime.fromisoformat(
+            last_seen.replace("Z", "+00:00")
+        )
+
+        if heartbeat_time.tzinfo is None:
+            heartbeat_time = heartbeat_time.replace(
+                tzinfo=timezone.utc
+            )
+
+        current_time = now or datetime.now(timezone.utc)
+
+        age_seconds = max(
+            0,
+            int((current_time - heartbeat_time).total_seconds())
+        )
+
+    except (ValueError, TypeError):
+        return {
+            "agent_health": "UNKNOWN",
+            "heartbeat_age_seconds": None,
+        }
+
+    if age_seconds <= STALE_THRESHOLD_SECONDS:
+        health = "ONLINE"
+    elif age_seconds <= OFFLINE_THRESHOLD_SECONDS:
+        health = "STALE"
+    else:
+        health = "OFFLINE"
+
+    return {
+        "agent_health": health,
+        "heartbeat_age_seconds": age_seconds,
+    }
 
 def receive_heartbeat(data, network_interfaces=None):
     """Register a server, save metrics and calculate per-interface traffic."""
@@ -206,6 +250,12 @@ def get_servers():
             server["server_id"]
         )
 
+        health = calculate_agent_health(server.get("last_seen"))
+
+        server.update(health)
+        server["last_heartbeat"] = server.get("last_seen")
+        server["heartbeat_threshold_seconds"] = OFFLINE_THRESHOLD_SECONDS
+
         servers.append(server)
 
     return servers
@@ -363,9 +413,12 @@ def save_server_infrastructure(server_id, inventory):
                 uptime_seconds,
                 discovered_at,
                 disks_json,
-                network_interfaces_json
+                network_interfaces_json,
+                default_gateways_json,
+                network_routes_json,
+                dns_configuration_json
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 
             ON CONFLICT(server_id)
             DO UPDATE SET
@@ -382,7 +435,10 @@ def save_server_infrastructure(server_id, inventory):
                 uptime_seconds = excluded.uptime_seconds,
                 discovered_at = excluded.discovered_at,
                 disks_json = excluded.disks_json,
-                network_interfaces_json = excluded.network_interfaces_json
+                network_interfaces_json = excluded.network_interfaces_json,
+                default_gateways_json = excluded.default_gateways_json,
+                network_routes_json = excluded.network_routes_json,
+                dns_configuration_json = excluded.dns_configuration_json
         """, (
             server_id,
             inventory.get("os_name"),
@@ -399,6 +455,9 @@ def save_server_infrastructure(server_id, inventory):
             inventory.get("discovered_at"),
             json.dumps(inventory.get("disks", [])),
             json.dumps(inventory.get("network_interfaces", [])),
+            json.dumps(inventory.get("default_gateways", [])),
+            json.dumps(inventory.get("network_routes", [])),
+            json.dumps(inventory.get("dns_configuration", {})),
         ))
 
         connection.commit()
@@ -432,6 +491,27 @@ def get_server_infrastructure(server_id):
         )
     except (TypeError, json.JSONDecodeError):
         inventory["network_interfaces"] = []
+
+    try:
+        inventory["default_gateways"] = json.loads(
+            inventory.pop("default_gateways_json", "[]") or "[]"
+        )
+    except (TypeError, json.JSONDecodeError):
+        inventory["default_gateways"] = []
+
+    try:
+        inventory["network_routes"] = json.loads(
+            inventory.pop("network_routes_json", "[]") or "[]"
+        )
+    except (TypeError, json.JSONDecodeError):
+        inventory["network_routes"] = []
+
+    try:
+        inventory["dns_configuration"] = json.loads(
+            inventory.pop("dns_configuration_json", "{}") or "{}"
+        )
+    except (TypeError, json.JSONDecodeError):
+        inventory["dns_configuration"] = {}
 
     return inventory
 

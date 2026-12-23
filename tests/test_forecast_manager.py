@@ -24,6 +24,20 @@ def test_db(tmp_path, monkeypatch):
                 status TEXT NOT NULL DEFAULT 'ONLINE'
             );
 
+            CREATE TABLE notifications (
+                notification_id TEXT PRIMARY KEY,
+                source_type TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                title TEXT NOT NULL,
+                message TEXT NOT NULL,
+                severity TEXT NOT NULL DEFAULT 'INFO',
+                created_at TEXT NOT NULL,
+                is_read INTEGER NOT NULL DEFAULT 0,
+                read_at TEXT,
+                UNIQUE(source_type, source_id, event_type)
+            );
+
             CREATE TABLE forecast_snapshots (
                 snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 server_id TEXT NOT NULL,
@@ -146,6 +160,16 @@ def test_forecast_snapshot_and_alerts_are_saved(test_db):
     assert len(alerts) == 3
     assert all(alert["status"] == "ACTIVE" for alert in alerts)
 
+    notifications = query_db(
+        test_db,
+        "SELECT * FROM notifications WHERE event_type = 'CREATED'",
+    )
+    assert len(notifications) == 3
+    assert all(
+        item["source_type"] == "FORECAST_ALERT"
+        for item in notifications
+    )
+
 
 def test_repeated_forecast_updates_existing_alerts(test_db):
     metrics = make_metrics([75, 77, 79, 81, 83])
@@ -158,6 +182,12 @@ def test_repeated_forecast_updates_existing_alerts(test_db):
 
     assert len(snapshots) == 2
     assert len(alerts) == 3
+
+    notifications = query_db(
+        test_db,
+        "SELECT * FROM notifications",
+    )
+    assert len(notifications) == 3
 
 
 def test_alert_acknowledgment(test_db):
@@ -203,6 +233,20 @@ def test_normal_usage_resolves_existing_alerts(test_db):
     assert len(alerts) == 3
     assert all(alert["status"] == "RESOLVED" for alert in alerts)
     assert all(alert["resolved_at"] is not None for alert in alerts)
+
+    notifications = query_db(
+        test_db,
+        "SELECT event_type FROM notifications",
+    )
+    assert len(notifications) == 6
+    assert sum(
+        item["event_type"] == "CREATED"
+        for item in notifications
+    ) == 3
+    assert sum(
+        item["event_type"] == "RESOLVED"
+        for item in notifications
+    ) == 3
 
 
 def test_forecast_summary_returns_server_and_risk(test_db):

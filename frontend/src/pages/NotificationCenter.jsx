@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  Bell, Check, CheckCheck, Trash2, RefreshCw,
+  Check, CheckCheck, Trash2, RefreshCw,
   LoaderCircle, AlertTriangle, Settings, ChevronDown,
 } from 'lucide-react'
+
+import CloudPilotEmptyState from '../components/CloudPilotEmptyState'
 
 import {
   getNotifications,
@@ -73,6 +75,7 @@ function NotificationCenter({ onNavigate }) {
         sourceType,
       })
 
+      setError('')
       setNotifications((current) =>
         append
           ? [...current, ...(result.notifications || [])]
@@ -89,22 +92,68 @@ function NotificationCenter({ onNavigate }) {
     }
   }, [readStatus, severity, sourceType])
 
-  const loadPreferences = useCallback(async () => {
-    try {
-      const result = await getNotificationPreferences()
-      setPreferences(result.enabled_severities || SEVERITIES)
-    } catch {
-      setError('Unable to load notification preferences.')
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function fetchNotifications() {
+      try {
+        const result = await getNotifications({
+          limit: PAGE_SIZE,
+          offset: 0,
+          unreadOnly: readStatus === 'unread',
+          readOnly: readStatus === 'read',
+          severity,
+          sourceType,
+        })
+
+        if (cancelled) return
+
+        setError('')
+        setNotifications(result.notifications || [])
+        setUnreadCount(result.unread_count || 0)
+        setTotal(result.total || 0)
+        setHasMore(Boolean(result.has_more))
+        setOffset((result.notifications || []).length)
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Unable to load notifications.')
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+
+    fetchNotifications()
+
+    return () => {
+      cancelled = true
+    }
+  }, [readStatus, severity, sourceType])
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function fetchPreferences() {
+      try {
+        const result = await getNotificationPreferences()
+
+        if (!cancelled) {
+          setPreferences(result.enabled_severities || SEVERITIES)
+        }
+      } catch {
+        if (!cancelled) {
+          setError('Unable to load notification preferences.')
+        }
+      }
+    }
+
+    fetchPreferences()
+
+    return () => {
+      cancelled = true
     }
   }, [])
-
-  useEffect(() => {
-    loadNotifications(0, false)
-  }, [loadNotifications])
-
-  useEffect(() => {
-    loadPreferences()
-  }, [loadPreferences])
 
   async function handleMarkRead(id) {
     try {
@@ -352,13 +401,21 @@ function NotificationCenter({ onNavigate }) {
             Loading notifications...
           </div>
         ) : notifications.length === 0 ? (
-          <div className="cp-card py-12 text-center">
-            <Bell className="mx-auto mb-3 text-slate-600" size={32} />
-            <p className="text-sm text-slate-300">No matching notifications</p>
-            <p className="mt-1 text-xs text-slate-500">
-              Try changing the filters or severity preferences.
-            </p>
-          </div>
+          error ? (
+            <CloudPilotEmptyState
+              variant="empty"
+              title="Unable to load notifications"
+              description={error}
+              actionLabel="Retry"
+              onAction={() => loadNotifications(0, false)}
+            />
+          ) : (
+            <CloudPilotEmptyState
+              variant="filtered"
+              title="No matching notifications"
+              description="Try changing the filters or severity preferences."
+            />
+          )
         ) : (
           notifications.map((notification) => (
             <article

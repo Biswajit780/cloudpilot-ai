@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime, timezone
 
 from src.api.database import get_connection
+from src.api.notification_manager import create_notification
 from src.agent.incident_forecaster import forecast_server_resources
 
 
@@ -113,6 +114,8 @@ def process_server_forecast(server_id, metrics):
                     ))
 
                 else:
+                    alert_id = str(uuid.uuid4())
+
                     connection.execute("""
                         INSERT INTO forecast_alerts (
                             alert_id,
@@ -131,7 +134,7 @@ def process_server_forecast(server_id, metrics):
                         VALUES (?, ?, ?, 'RESOURCE_EXHAUSTION',
                                 ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)
                     """, (
-                        str(uuid.uuid4()),
+                        alert_id,
                         server_id,
                         component,
                         severity,
@@ -143,7 +146,30 @@ def process_server_forecast(server_id, metrics):
                         timestamp,
                     ))
 
+                    create_notification(
+                        connection,
+                        source_type="FORECAST_ALERT",
+                        source_id=alert_id,
+                        event_type="CREATED",
+                        title=f"Forecast alert: {component}",
+                        message=message,
+                        severity=severity,
+                        created_at=timestamp,
+                    )
+
             elif status == "NORMAL":
+                active_alerts = connection.execute("""
+                    SELECT alert_id, severity, message
+                    FROM forecast_alerts
+                    WHERE server_id = ?
+                      AND component = ?
+                      AND alert_type = 'RESOURCE_EXHAUSTION'
+                      AND status IN ('ACTIVE', 'ACKNOWLEDGED')
+                """, (
+                    server_id,
+                    component,
+                )).fetchall()
+
                 connection.execute("""
                     UPDATE forecast_alerts
                     SET status = 'RESOLVED',
@@ -159,6 +185,22 @@ def process_server_forecast(server_id, metrics):
                     server_id,
                     component,
                 ))
+
+                for alert in active_alerts:
+                    create_notification(
+                        connection,
+                        source_type="FORECAST_ALERT",
+                        source_id=alert["alert_id"],
+                        event_type="RESOLVED",
+                        title=f"Forecast alert resolved: {component}",
+                        message=(
+                            f"Forecast risk for {component} on server "
+                            f"{server_id} has returned to normal. "
+                            f"Previous alert: {alert['message']}"
+                        ),
+                        severity=alert["severity"],
+                        created_at=timestamp,
+                    )
 
     return forecast
 

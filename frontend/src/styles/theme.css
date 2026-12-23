@@ -23,3 +23,85 @@
   --radius-card: 12px;
   --radius-button: 8px;
 }
+
+
+/* =========================================================
+   CLOUDPILOT AI — ENTERPRISE DESIGN SYSTEM
+   ========================================================= */
+
+:root {
+  /* Background layers */
+  --color-background: #080f1d;
+  --color-background-elevated: #0c1728;
+  --color-sidebar: #0a1424;
+  --color-surface: #111d30;
+  --color-surface-raised: #16243a;
+  --color-surface-hover: #1b2d46;
+  --color-surface-active: #203651;
+
+  /* Brand */
+  --color-primary: #3b82f6;
+  --color-primary-hover: #2563eb;
+  --color-primary-soft: rgba(59, 130, 246, 0.12);
+  --color-accent: #06b6d4;
+  --color-accent-soft: rgba(6, 182, 212, 0.12);
+
+  /* Text */
+  --color-text: #f1f5f9;
+  --color-text-secondary: #cbd5e1;
+  --color-muted: #94a3b8;
+  --color-subtle: #64748b;
+  --color-disabled: #475569;
+
+  /* Semantic colors */
+  --color-success: #22c55e;
+  --color-success-soft: rgba(34, 197, 94, 0.12);
+  --color-warning: #f59e0b;
+  --color-warning-soft: rgba(245, 158, 11, 0.12);
+  --color-danger: #ef4444;
+  --color-danger-soft: rgba(239, 68, 68, 0.12);
+  --color-info: #38bdf8;
+  --color-info-soft: rgba(56, 189, 248, 0.12);
+
+  /* Borders and shadows */
+  --border-color: #263449;
+  --border-color-subtle: rgba(148, 163, 184, 0.12);
+  --border-color-strong: #3b506b;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.18);
+  --shadow-card: 0 4px 14px rgba(0, 0, 0, 0.16);
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.28);
+  --shadow-focus: 0 0 0 3px rgba(59, 130, 246, 0.25);
+
+  /* Shape */
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-card: 14px;
+  --radius-lg: 18px;
+  --radius-full: 9999px;
+  --radius-button: 9px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Typography */
+  --font-size-xs: 11px;
+  --font-size-sm: 13px;
+  --font-size-base: 14px;
+  --font-size-lg: 16px;
+  --font-size-xl: 20px;
+  --font-size-2xl: 24px;
+
+  /* Motion */
+  --transition-fast: 140ms ease;
+  --transition-normal: 200ms ease;
+  --transition-slow: 280ms ease;
+
+  color-scheme: dark;
+}

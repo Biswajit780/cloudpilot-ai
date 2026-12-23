@@ -156,3 +156,165 @@ def discover_infrastructure():
         "uptime_seconds": uptime_seconds,
         "discovered_at": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def discover_network_routes():
+    """Discover IPv4 and IPv6 routes using structured iproute2 output."""
+    import json
+    import subprocess
+
+    routes = []
+    seen = set()
+
+    for family in ("-4", "-6"):
+        try:
+            result = subprocess.run(
+                ["ip", "-j", family, "route", "show", "table", "all"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+
+            if result.returncode != 0:
+                continue
+
+            entries = json.loads(result.stdout or "[]")
+            if not isinstance(entries, list):
+                continue
+
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+
+                interface = entry.get("dev")
+
+                # Container veth endpoints are ephemeral plumbing.
+                # Keep stable Docker bridges such as docker0 and br-*.
+                if isinstance(interface, str) and interface.lower().startswith("veth"):
+                    continue
+
+                route = {
+                    "family": "IPv4" if family == "-4" else "IPv6",
+                    "destination": entry.get("dst") or "default",
+                    "gateway": entry.get("gateway"),
+                    "interface": interface,
+                    "metric": entry.get("metric"),
+                    "table": entry.get("table", "main"),
+                    "protocol": entry.get("protocol"),
+                    "scope": entry.get("scope"),
+                    "route_type": entry.get("type", "unicast"),
+                }
+
+                key = (
+                    route["family"],
+                    route["destination"],
+                    route["gateway"],
+                    route["interface"],
+                    str(route["table"]),
+                    route["route_type"],
+                )
+
+                if key not in seen:
+                    seen.add(key)
+                    routes.append(route)
+
+        except (
+            OSError,
+            subprocess.TimeoutExpired,
+            ValueError,
+            TypeError,
+        ):
+            continue
+
+    return routes
+
+
+def discover_default_gateway(routes=None):
+    """Identify default gateways from the discovered routing table."""
+    routes = routes if routes is not None else discover_network_routes()
+
+    gateways = []
+
+    for route in routes:
+        if (
+            route.get("destination") == "default"
+            and route.get("gateway")
+            and route.get("route_type") == "unicast"
+        ):
+            gateways.append({
+                "address": route["gateway"],
+                "interface": route.get("interface"),
+                "family": route.get("family"),
+                "metric": route.get("metric"),
+                "table": route.get("table"),
+            })
+
+    return gateways
+
+
+def discover_dns_configuration():
+    """Discover configured resolver and upstream DNS server addresses."""
+    import ipaddress
+    import subprocess
+
+    configured_servers = []
+    upstream_servers = []
+    search_domains = []
+
+    try:
+        with open("/etc/resolv.conf", encoding="utf-8") as resolver_file:
+            for line in resolver_file:
+                fields = line.split()
+
+                if len(fields) >= 2 and fields[0] == "nameserver":
+                    configured_servers.append(fields[1])
+
+                elif len(fields) >= 2 and fields[0] in (
+                    "search", "domain"
+                ):
+                    search_domains.extend(fields[1:])
+
+    except OSError:
+        pass
+
+    try:
+        result = subprocess.run(
+            ["resolvectl", "dns"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                fields = line.split(":", 1)
+
+                if len(fields) != 2:
+                    continue
+
+                for address in fields[1].split():
+                    try:
+                        parsed = ipaddress.ip_address(address)
+                        if not parsed.is_loopback:
+                            upstream_servers.append(str(parsed))
+                    except ValueError:
+                        continue
+
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+    configured_servers = sorted(set(configured_servers))
+    upstream_servers = sorted(set(upstream_servers))
+
+    return {
+        "resolver_mode": (
+            "SYSTEMD_RESOLVED"
+            if "127.0.0.53" in configured_servers
+            else "RESOLV_CONF"
+        ),
+        "configured_nameservers": configured_servers,
+        "upstream_nameservers": upstream_servers,
+        "search_domains": sorted(set(search_domains)),
+    }
